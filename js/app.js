@@ -215,7 +215,7 @@ function viewHome() {
   }
   return `<section class="screen">
     <div class="head"><div class="head-left"><span class="eyebrow">${esc(today)}</span><h1 class="title lg">${greeting()},<br>Lyndsey</h1></div>
-      <a href="#/settings" aria-label="Settings"><img class="logo-sm" src="icons/logo-256.png" alt=""></a></div>
+      <a href="#/settings" aria-label="Settings"><img class="logo-sm" src="icons/logo-dark-256.png" alt=""></a></div>
     ${hero}
     <div class="tiles">
       <a class="tile gold" href="#/dinners">${ICON.fork.replace('<svg', '<svg')}<div><div class="t-name">Dinners</div><div class="t-sub">${total} idea${total === 1 ? '' : 's'}</div></div></a>
@@ -402,7 +402,7 @@ function viewSettings() {
   const lastExport = S.settings.lastExport ? new Date(S.settings.lastExport).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : 'Never';
   return `<section class="screen">
     <div class="topbar"><button type="button" class="icon-btn" data-act="back" data-fallback="#/home" aria-label="Back">${ICON.back}</button><span class="spacer"></span></div>
-    <div style="display:flex;align-items:center;gap:16px"><img class="logo-big" src="icons/logo-256.png" alt="LyndSync logo"><div class="head-left"><h1 class="title md">LyndSync</h1><span class="muted small">Version ${VERSION}</span></div></div>
+    <div style="display:flex;align-items:center;gap:16px"><img class="logo-big" src="icons/logo-dark-256.png" alt="LyndSync logo"><div class="head-left"><h1 class="title md">LyndSync</h1><span class="muted small">Version ${VERSION}</span></div></div>
     <h2 class="section-label">Backup</h2>
     <div class="list">
       ${dropboxRows()}

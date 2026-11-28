@@ -1,6 +1,7 @@
 /* LyndSync service worker — keeps the app working offline. */
 const VERSION = '1.03';
-const CACHE = 'lyndsync-' + VERSION;
+const BUILD = 2; // bump to force a fresh download of every file
+const CACHE = 'lyndsync-' + VERSION + '-' + BUILD;
 const ASSETS = [
   './',
   './index.html',
@@ -20,11 +21,11 @@ const ASSETS = [
   './icons/maskable-512.png',
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
-  './icons/logo-256.png'
+  './icons/logo-dark-256.png'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', (e) => {
