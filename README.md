@@ -1,0 +1,26 @@
+# LyndSync
+
+Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her wish list & inventory.
+
+- Works offline on Android once installed (installable web app hosted on GitHub Pages).
+- Data is stored on the phone (IndexedDB). Back up from **Settings → Save a backup file** until Dropbox backup arrives in v1.01.
+
+## Versions
+| Version | Contents |
+|---|---|
+| 1.00 | App shell (Dark B theme), Home, Dinner Ideas, categories, recipes, Settings with backup file save/restore |
+| 1.01 | Dropbox backup *(planned)* |
+| 1.02 | Meal Planner *(planned)* |
+| 1.03 | Items We Need *(planned)* |
+| 1.04 | Wish List & Inventory *(planned)* |
+| 1.05 | Import Lyndsey's list *(planned)* |
+| 1.06 | Polish, photos *(planned)* |
+
+## Folder layout
+```
+index.html  manifest.webmanifest  sw.js  .nojekyll  README.md
+css/app.css
+js/app.js  js/db.js  js/seed.js
+fonts/   (offline fonts)
+icons/   (app icons from the LyndSync logo)
+```
