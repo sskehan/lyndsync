@@ -1,5 +1,5 @@
 /* LyndSync service worker — keeps the app working offline. */
-const VERSION = '1.00';
+const VERSION = '1.01';
 const CACHE = 'lyndsync-' + VERSION;
 const ASSETS = [
   './',
@@ -8,6 +8,7 @@ const ASSETS = [
   './css/app.css',
   './js/db.js',
   './js/seed.js',
+  './js/dropbox.js',
   './js/app.js',
   './fonts/dm-serif-display.woff2',
   './fonts/inter-400.woff2',

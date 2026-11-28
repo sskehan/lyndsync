@@ -1,5 +1,5 @@
 /* LyndSync — app logic */
-const VERSION = '1.00';
+const VERSION = '1.01';
 
 /* ---------- State ---------- */
 const S = { meals: [], categories: [], settings: {} };
@@ -47,6 +47,11 @@ async function load() {
 
 async function save(key) {
   await DB.set(key, S[key]);
+  if (key === 'meals' || key === 'categories') {
+    S.settings.lastChange = Date.now();
+    await DB.set('settings', S.settings);
+    scheduleAutoBackup();
+  }
   if (!S.settings.persistAsked && navigator.storage && navigator.storage.persist) {
     S.settings.persistAsked = true;
     navigator.storage.persist().catch(() => {});
@@ -378,17 +383,111 @@ function viewSettings() {
     <div style="display:flex;align-items:center;gap:16px"><img class="logo-big" src="icons/logo-256.png" alt="LyndSync logo"><div class="head-left"><h1 class="title md">LyndSync</h1><span class="muted small">Version ${VERSION}</span></div></div>
     <h2 class="section-label">Backup</h2>
     <div class="list">
-      <div class="set-row"><div class="r-main"><span class="r-name" style="font-weight:600">Dropbox backup</span><span class="r-sub muted small">Automatic backup arrives in v1.01</span></div><span class="soon" style="margin:0">SOON</span></div>
-      <div class="set-row"><div class="r-main"><span style="font-weight:600">Save a backup file</span><span class="muted small">Last saved: ${esc(lastExport)}</span></div><button type="button" class="btn sm" data-act="export">${ICON.download}Save</button></div>
+      ${dropboxRows()}
+      <div class="set-row"><div class="r-main"><span style="font-weight:600">Save a backup file to the phone</span><span class="muted small">Last saved: ${esc(lastExport)}</span></div><button type="button" class="btn sm" data-act="export">${ICON.download}Save</button></div>
       <div class="set-row"><div class="r-main"><span style="font-weight:600">Restore from a backup file</span><span class="muted small">Replaces what's on this phone</span></div><label class="btn sm" style="cursor:pointer">${ICON.upload}Restore<input type="file" id="import-file" accept=".json,application/json" hidden></label></div>
     </div>
     <h2 class="section-label">App</h2>
     <div class="list">
       ${installPrompt ? `<div class="set-row"><div class="r-main"><span style="font-weight:600">Install LyndSync</span><span class="muted small">Adds it to the home screen</span></div><button type="button" class="btn gold sm" data-act="install">Install</button></div>` : ''}
       <div class="set-row"><div class="r-main"><span style="font-weight:600">Check for updates</span><span class="muted small">Looks for a newer version</span></div><button type="button" class="btn sm" data-act="check-update">Check</button></div>
-      <div class="set-row"><div class="r-main"><span style="font-weight:600">On this phone</span><span class="muted small">${S.meals.length} meals · ${S.categories.length} categories</span></div></div>
+      <div class="set-row"><div class="r-main"><span style="font-weight:600">On this phone</span><span class="muted small">${S.meals.length} meal${S.meals.length === 1 ? '' : 's'} · ${S.categories.length} categories</span></div></div>
     </div>
   </section>`;
+}
+
+/* ---------- Dropbox backup ---------- */
+let autoTimer = null;
+let backupBusy = false;
+const fmtWhen = (t) => new Date(t).toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+function onWifi() {
+  if (!navigator.onLine) return false;
+  const c = navigator.connection;
+  if (!c || !c.type) return true; // browser can't tell — allow
+  return c.type === 'wifi' || c.type === 'ethernet';
+}
+
+function backupText() {
+  return JSON.stringify({ app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories } }, null, 2);
+}
+
+function dropboxRows() {
+  if (!Dropbox.isConnected()) {
+    return `<div class="set-row"><div class="r-main"><span style="font-weight:600">Dropbox backup</span><span class="muted small">Not connected. Backs up automatically once connected.</span></div><button type="button" class="btn gold sm" data-act="dbx-connect">Connect</button></div>`;
+  }
+  const st = S.settings;
+  const status = st.backupError ? `<span class="small" style="color:var(--danger)">Last try failed: ${esc(st.backupError)}</span>`
+    : `<span class="muted small">Last backup: ${st.lastBackup ? esc(fmtWhen(st.lastBackup)) : 'not yet'}${st.lastChange && st.lastBackup && st.lastChange > st.lastBackup ? ' · changes waiting' : ''}</span>`;
+  return `<div class="set-row"><div class="r-main"><span style="font-weight:600">Dropbox backup</span><span class="muted small">${esc(Dropbox.email() || 'Connected')}</span>${status}</div><button type="button" class="btn gold sm" data-act="dbx-backup">Back up now</button></div>
+    <div class="set-row"><div class="r-main"><span style="font-weight:600">Restore from Dropbox</span><span class="muted small">Latest copy or one of the last 30 days</span></div><button type="button" class="btn sm" data-act="dbx-restore">Restore</button></div>
+    <label class="set-row" style="cursor:pointer"><div class="r-main"><span style="font-weight:600">Auto-backup on Wi-Fi only</span><span class="muted small">${st.wifiOnly === false ? 'Backs up on Wi-Fi or mobile data' : 'Saves your mobile data'}</span></div><span class="switch" style="border:none;background:none;padding:0;min-height:0"><input type="checkbox" data-act="dbx-wifi" ${st.wifiOnly === false ? '' : 'checked'}></span></label>
+    <div class="set-row"><div class="r-main"><span style="font-weight:600">Disconnect Dropbox</span><span class="muted small">Backups already in Dropbox are kept</span></div><button type="button" class="btn sm danger" data-act="dbx-disconnect">Disconnect</button></div>`;
+}
+
+async function runBackup(manual) {
+  if (backupBusy || !Dropbox.isConnected()) return false;
+  if (!S.meals.length && !manual) return false; // never auto-upload an empty app over a good backup
+  backupBusy = true;
+  const started = Date.now();
+  try {
+    await Dropbox.backup(backupText());
+    S.settings.lastBackup = started;
+    S.settings.backupError = '';
+    if (manual) toast('Backed up to Dropbox');
+    return true;
+  } catch (e) {
+    S.settings.backupError = e.message;
+    if (manual) toast(e.message);
+    return false;
+  } finally {
+    backupBusy = false;
+    await DB.set('settings', S.settings);
+    if (location.hash.startsWith('#/settings') && !$('#sheet-root').innerHTML) route();
+  }
+}
+
+function needsBackup() {
+  const st = S.settings;
+  return Dropbox.isConnected() && (st.lastChange || 0) > (st.lastBackup || 0);
+}
+
+function autoBackup() {
+  if (!needsBackup()) return;
+  if (S.settings.wifiOnly !== false && !onWifi()) return;
+  runBackup(false);
+}
+
+function scheduleAutoBackup() {
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(autoBackup, 20000); // waits for a pause in editing
+}
+
+async function restoreFromDropbox() {
+  openSheet('<h2>Restore from Dropbox</h2><p class="muted">Loading backups…</p>');
+  let files;
+  try { files = await Dropbox.listBackups(); } catch (e) { closeSheet(); toast(e.message); return; }
+  const items = [`<button type="button" data-act="dbx-pick" data-path="${Dropbox.LATEST}">Latest backup</button>`]
+    .concat(files.map((f) => {
+      const m = f.name.match(/(\d{4})-(\d{2})-(\d{2})/);
+      const label = m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : f.name;
+      return `<button type="button" data-act="dbx-pick" data-path="${esc(f.path)}">${esc(label)}</button>`;
+    }));
+  openSheet(`<h2>Restore from Dropbox</h2><p class="muted small">Pick a backup. You'll see what's in it before anything is replaced.</p><div class="menu">${items.join('')}<button type="button" data-act="close-sheet">Cancel</button></div>`);
+}
+
+async function applyBackup(payload, sourceLabel) {
+  const data = payload && payload.app === 'LyndSync' && payload.data;
+  if (!data || !Array.isArray(data.meals) || !Array.isArray(data.categories)) { toast('That is not a LyndSync backup'); return false; }
+  const when = payload.exported ? new Date(payload.exported).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : 'unknown date';
+  const ok = await confirmSheet('Restore this backup?', `${sourceLabel} from ${when} has ${data.meals.length} meals. It will replace the ${S.meals.length} meals on this phone.`, 'Restore', false);
+  if (!ok) return false;
+  S.meals = data.meals;
+  S.categories = data.categories.length ? data.categories : S.categories;
+  await Promise.all([save('meals'), save('categories')]);
+  toast('Backup restored');
+  route();
+  return true;
 }
 
 /* ---------- Actions ---------- */
@@ -500,6 +599,33 @@ document.addEventListener('click', async (e) => {
   }
 
   if (act === 'export') { exportBackup(); return; }
+  if (act === 'dbx-connect') {
+    if (!navigator.onLine) { toast('Connect to the internet first'); return; }
+    Dropbox.connect(); return;
+  }
+  if (act === 'dbx-backup') { toast('Backing up…'); runBackup(true); return; }
+  if (act === 'dbx-restore') { restoreFromDropbox(); return; }
+  if (act === 'dbx-pick') {
+    const path = el.dataset.path;
+    openSheet('<h2>Restore from Dropbox</h2><p class="muted">Downloading…</p>');
+    let payload;
+    try { payload = JSON.parse(await Dropbox.download(path)); } catch (err) { closeSheet(); toast(err.status === 409 ? 'No backup found in Dropbox yet' : 'Could not download that backup'); return; }
+    closeSheet();
+    applyBackup(payload, 'Dropbox backup');
+    return;
+  }
+  if (act === 'dbx-wifi') {
+    S.settings.wifiOnly = el.checked;
+    await DB.set('settings', S.settings);
+    route(); return;
+  }
+  if (act === 'dbx-disconnect') {
+    const ok = await confirmSheet('Disconnect Dropbox?', 'LyndSync will stop backing up. Backups already in Dropbox are kept.', 'Disconnect');
+    if (!ok) return;
+    await Dropbox.disconnect();
+    toast('Dropbox disconnected');
+    route(); return;
+  }
   if (act === 'install') {
     if (!installPrompt) return;
     installPrompt.prompt();
@@ -516,8 +642,7 @@ document.addEventListener('click', async (e) => {
 
 /* ---------- Backup file ---------- */
 function exportBackup() {
-  const payload = { app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories } };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const blob = new Blob([backupText()], { type: 'application/json' });
   const d = new Date();
   const name = `LyndSync-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
   const a = document.createElement('a');
@@ -539,23 +664,15 @@ async function importBackup(e) {
   if (!file) return;
   let payload;
   try { payload = JSON.parse(await file.text()); } catch { toast('That file is not a LyndSync backup'); return; }
-  const data = payload && payload.app === 'LyndSync' && payload.data;
-  if (!data || !Array.isArray(data.meals) || !Array.isArray(data.categories)) { toast('That file is not a LyndSync backup'); return; }
-  const when = payload.exported ? new Date(payload.exported).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : 'unknown date';
-  const ok = await confirmSheet('Restore this backup?', `Backup from ${when} has ${data.meals.length} meals. It will replace the ${S.meals.length} meals on this phone.`, 'Restore', false);
-  if (!ok) return;
-  S.meals = data.meals;
-  S.categories = data.categories.length ? data.categories : S.categories;
-  await Promise.all([save('meals'), save('categories')]);
-  toast('Backup restored');
-  route();
+  applyBackup(payload, 'Backup file');
 }
 
 /* ---------- Service worker & updates ---------- */
+let updateRequested = false;
 function showUpdate(reg) {
   const bar = $('#update-bar');
   bar.hidden = false;
-  $('#update-btn').onclick = () => { if (reg.waiting) reg.waiting.postMessage('skip-waiting'); };
+  $('#update-btn').onclick = () => { updateRequested = true; if (reg.waiting) reg.waiting.postMessage('skip-waiting'); };
 }
 
 if ('serviceWorker' in navigator) {
@@ -571,7 +688,7 @@ if ('serviceWorker' in navigator) {
         });
       });
       let reloading = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (updateRequested && !reloading) { reloading = true; location.reload(); } });
     } catch (err) { /* offline support unavailable */ }
   });
 }
@@ -581,6 +698,31 @@ window.addEventListener('hashchange', () => { navCount++; route(); });
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#sheet-root').innerHTML) closeSheet(); });
 
 /* ---------- Start ---------- */
-load().then(route).catch((err) => {
+async function start() {
+  await load();
+  const result = await Dropbox.init();
+  route();
+  if (result === 'connected') {
+    toast('Dropbox connected');
+    let files = [];
+    try { files = await Dropbox.listBackups(); } catch (e) { /* ignore */ }
+    if (!S.meals.length && files.length) {
+      const ok = await confirmSheet('Backups found in Dropbox', 'This phone has no meals yet. Would you like to restore your latest Dropbox backup?', 'Choose backup', false);
+      if (ok) restoreFromDropbox();
+    } else if (S.meals.length) {
+      S.settings.lastChange = Math.max(S.settings.lastChange || 0, 1);
+      runBackup(false);
+    }
+  } else if (result && result.startsWith('error:')) {
+    toast(result.slice(6));
+  } else {
+    autoBackup();
+  }
+}
+window.addEventListener('online', autoBackup);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoBackup(); });
+if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', autoBackup);
+
+start().catch((err) => {
   $('#app').innerHTML = `<section class="screen"><div class="empty"><span class="e-title">LyndSync couldn't start</span><span class="muted small">${esc(err && err.message)}</span></div></section>`;
 });
