@@ -16,3 +16,17 @@ const SEED = {
     ['style', 'Salad'], ['style', 'Keto'], ['style', 'Quick (30 min or less)']
   ]
 };
+
+/* Starting "Items we need" staples. Everything here can be renamed, moved or deleted in the app. */
+SEED.staples = [
+  { name: 'Cleaning', subs: [
+    ['Kitchen', ['Dishwasher tablets', 'Dishwashing liquid', 'Sponges', 'Paper towel', 'Bin liners', 'Cling wrap', 'Foil']],
+    ['Laundry', ['Laundry liquid', 'Fabric softener', 'Stain remover']],
+    ['Toilet/Bath', ['Toilet paper', 'Toilet cleaner', 'Hand soap', 'Shampoo', 'Conditioner', 'Toothpaste']],
+    ['General', ['Spray & wipe', 'Glass cleaner', 'Floor cleaner', 'Tissues']]
+  ] },
+  { name: 'Food', subs: [
+    ['Pantry', ['Rice', 'Pasta', 'Flour', 'Sugar', 'Cooking oil', 'Soy sauce', 'Vinegar', 'Tinned tomatoes', 'Cereal', 'Coffee', 'Tea']],
+    ['Lunchbox', ['Bread', 'Wraps', 'Muesli bars', 'Crackers', 'Fruit cups', 'Yoghurt pouches', 'Chips']]
+  ] }
+];

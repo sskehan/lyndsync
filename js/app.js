@@ -1,8 +1,8 @@
 /* LyndSync — app logic */
-const VERSION = '1.02';
+const VERSION = '1.03';
 
 /* ---------- State ---------- */
-const S = { meals: [], categories: [], plan: {}, settings: {} };
+const S = { meals: [], categories: [], plan: {}, staples: null, settings: {} };
 let navCount = 0;          // in-app navigations, for the back button
 let dinnersQuery = '';     // search text kept while moving around
 let recipeTab = 'ing';     // last tab used on a recipe
@@ -34,7 +34,9 @@ const ICON = {
 
 /* ---------- Data ---------- */
 async function load() {
-  const [meals, categories, settings, plan] = await Promise.all([DB.get('meals'), DB.get('categories'), DB.get('settings'), DB.get('plan')]);
+  const [meals, categories, settings, plan, staples] = await Promise.all([DB.get('meals'), DB.get('categories'), DB.get('settings'), DB.get('plan'), DB.get('staples')]);
+  if (staples && Array.isArray(staples.sections) && Array.isArray(staples.items)) S.staples = staples;
+  else { S.staples = seedStaples(); await DB.set('staples', S.staples); }
   S.meals = Array.isArray(meals) ? meals : [];
   S.plan = plan && typeof plan === 'object' ? plan : {};
   S.settings = settings || {};
@@ -48,7 +50,7 @@ async function load() {
 
 async function save(key) {
   await DB.set(key, S[key]);
-  if (key === 'meals' || key === 'categories' || key === 'plan') {
+  if (key === 'meals' || key === 'categories' || key === 'plan' || key === 'staples') {
     S.settings.lastChange = Date.now();
     await DB.set('settings', S.settings);
     scheduleAutoBackup();
@@ -120,6 +122,12 @@ function categorySheet(existing) {
   });
 }
 
+function refresh() {
+  const y = window.scrollY;
+  route();
+  window.scrollTo(0, y);
+}
+
 function goBack(fallback) {
   if (navCount > 0) history.back();
   else location.hash = fallback;
@@ -133,7 +141,8 @@ function route() {
   let html; let tab = ''; let nav = true;
   if (!a || a === 'home') { html = viewHome(); tab = 'home'; }
   else if (a === 'plan') { html = viewPlan(); tab = 'plan'; }
-  else if (a === 'need') { html = viewSoon('need'); tab = 'need'; }
+  else if (a === 'need' && b === 'manage') { html = viewNeedManage(); tab = 'need'; }
+  else if (a === 'need') { html = viewNeed(); tab = 'need'; }
   else if (a === 'wishes') { html = viewSoon('wishes'); tab = 'wishes'; }
   else if (a === 'dinners') { html = viewDinners(b, c); tab = 'dinners'; }
   else if (a === 'categories') { html = viewCategories(); tab = 'dinners'; }
@@ -210,7 +219,7 @@ function viewHome() {
     ${hero}
     <div class="tiles">
       <a class="tile gold" href="#/dinners">${ICON.fork.replace('<svg', '<svg')}<div><div class="t-name">Dinners</div><div class="t-sub">${total} idea${total === 1 ? '' : 's'}</div></div></a>
-      <a class="tile sage" href="#/need">${ICON.list}<div><div class="t-name">Items we need</div><span class="soon">COMING v1.03</span></div></a>
+      <a class="tile sage" href="#/need">${ICON.list}<div><div class="t-name">Items we need</div><div class="t-sub">${needCount() ? needCount() + ' to buy' : 'All stocked'}</div></div></a>
       <a class="tile wide" href="#/dinners/fav"><span style="font-size:26px;color:var(--gold);width:30px;text-align:center">★</span><div><div class="t-name">Family favourites</div><div class="t-sub">${favs.length ? favs.length + ' the kids always eat' : 'Tap ★ on a meal to add it'}</div></div></a>
       <a class="tile rose wide" href="#/wishes">${ICON.heart}<div><div class="t-name">Wish list &amp; inventory</div><span class="soon">COMING v1.04</span></div></a>
     </div>
@@ -219,7 +228,6 @@ function viewHome() {
 
 function viewSoon(which) {
   const info = {
-    need: ['Items we need', 'v1.03', 'sage', ['Cleaning and Food staples with sub-categories', 'Quick weekly check — tap what is running low', 'Send the list by SMS or Messenger']],
     wishes: ['Wish list & inventory', 'v1.04', 'rose', ['Categories like Bags, Perfume, Shoes and Tumblers', 'Group and sort by type, with colour, size and more', 'Tick a wish off and it moves to Inventory']]
   }[which];
   return `<section class="screen">
@@ -331,7 +339,7 @@ function viewMeal(id) {
       <a class="icon-btn" href="#/meal/${m.id}/edit" aria-label="Edit meal">${ICON.edit}</a></div>
     <div class="head-left"><span class="eyebrow gold">${m.fav ? '★ Family favourite' : 'Dinner idea'}</span><h1 class="title">${esc(m.name)}</h1></div>
     ${(m.cats || []).length || meta ? `<div class="meta">${catNames(m.cats).map((n) => `<span class="tag gold">${esc(n)}</span>`).join('')}${meta}</div>` : ''}
-    <button type="button" class="btn sm" style="align-self:flex-start" data-act="plan-meal" data-id="${m.id}">${ICON.cal}Add to planner</button>
+    <div class="hero-actions" style="margin-top:0"><button type="button" class="btn sm" data-act="plan-meal" data-id="${m.id}">${ICON.cal}Add to planner</button>${ing.length ? `<button type="button" class="btn sm" data-act="need-from-meal" data-id="${m.id}" style="border-color:var(--sage-line);color:var(--sage)">${ICON.plus}Items we need</button>` : ''}</div>
     <div class="seg" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${recipeTab === k}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     <div>${body}</div>
   </section>`;
@@ -405,7 +413,7 @@ function viewSettings() {
     <div class="list">
       ${installPrompt ? `<div class="set-row"><div class="r-main"><span style="font-weight:600">Install LyndSync</span><span class="muted small">Adds it to the home screen</span></div><button type="button" class="btn gold sm" data-act="install">Install</button></div>` : ''}
       <div class="set-row"><div class="r-main"><span style="font-weight:600">Check for updates</span><span class="muted small">Looks for a newer version</span></div><button type="button" class="btn sm" data-act="check-update">Check</button></div>
-      <div class="set-row"><div class="r-main"><span style="font-weight:600">On this phone</span><span class="muted small">${S.meals.length} meal${S.meals.length === 1 ? '' : 's'} · ${S.categories.length} categories · ${Object.keys(S.plan).length} planned nights</span></div></div>
+      <div class="set-row"><div class="r-main"><span style="font-weight:600">On this phone</span><span class="muted small">${S.meals.length} meal${S.meals.length === 1 ? '' : 's'} · ${S.categories.length} categories · ${Object.keys(S.plan).length} planned nights · ${S.staples.items.length} staples</span></div></div>
     </div>
   </section>`;
 }
@@ -489,6 +497,7 @@ function viewPlan() {
     <div class="hero"><div class="hero-top"><span class="eyebrow gold">${esc(dayLabel(planDay, true))}${planDay === today ? ' · Tonight' : ''}</span>${sel ? '<button type="button" class="clear-link" data-act="plan-clear">Clear</button>' : ''}</div>${card}</div>
     <h2 class="section-label">The week <span>${planned} of 7 planned</span></h2>
     <div class="list">${rows}</div>
+    ${weekIngredients(days).length ? '<button type="button" class="btn block" data-act="need-from-week" style="border-color:var(--sage-line);color:var(--sage)">+ Add this week\'s ingredients to Items we need</button>' : ''}
     ${planned ? '<button type="button" class="link-btn" data-act="plan-clear-week" style="align-self:center">Clear this week</button>' : ''}
   </section>`;
 }
@@ -568,6 +577,178 @@ function planMealSheet(mealId, step) {
     <button type="button" class="btn block" data-act="close-sheet">Cancel</button>`);
 }
 
+/* ---------- Items we need ---------- */
+let needSection = null;
+let needOnly = false;
+function seedStaples() {
+  const sections = []; const items = [];
+  SEED.staples.forEach((sec, i) => {
+    const sid = 's' + (i + 1);
+    const subs = sec.subs.map(([name, list], j) => {
+      const bid = sid + 'b' + (j + 1);
+      list.forEach((n, k) => items.push({ id: bid + 'i' + (k + 1), name: n, section: sid, sub: bid, need: false, qty: '', note: '' }));
+      return { id: bid, name };
+    });
+    sections.push({ id: sid, name: sec.name, subs });
+  });
+  return { sections, items };
+}
+const secById = (id) => S.staples.sections.find((x) => x.id === id);
+const itemById = (id) => S.staples.items.find((x) => x.id === id);
+const needCount = (secId) => S.staples.items.filter((i) => i.need && (!secId || i.section === secId)).length;
+function subName(it) { const sec = secById(it.section); const sb = sec && sec.subs.find((b) => b.id === it.sub); return sb ? sb.name : ''; }
+
+function viewNeed() {
+  const secs = S.staples.sections;
+  if (!secs.length) return `<section class="screen"><div class="head"><h1 class="title">Items we need</h1></div><div class="empty"><span class="e-title">No sections yet</span><a class="btn gold sm" href="#/need/manage">Add a section</a></div></section>`;
+  if (!needSection || !secById(needSection)) needSection = secs[0].id;
+  const sec = secById(needSection);
+  const total = needCount();
+  const chips = secs.map((x) => `<button type="button" class="chip sage-chip ${x.id === needSection ? 'on' : ''}" data-act="need-sec" data-id="${x.id}">${esc(x.name)}${needCount(x.id) ? ` · ${needCount(x.id)}` : ''}</button>`).join('')
+    + `<button type="button" class="chip sage-chip ${needOnly ? 'on' : ''}" data-act="need-only" aria-pressed="${needOnly}">Needed only</button>`;
+  const banner = total
+    ? `<div class="need-banner"><div class="r-main"><span class="nb-title">${total} item${total === 1 ? '' : 's'} to buy</span><span class="small">Send the list, then reset when the shopping's done</span></div>
+        <div class="hero-actions" style="margin-top:0"><button type="button" class="btn sm sage" data-act="need-share">${ICON.upload}Send list</button><button type="button" class="btn sm" data-act="need-done">Shopping done</button></div></div>`
+    : `<div class="need-banner"><div class="r-main"><span class="nb-title">All stocked</span><span class="small">Tap <b>Need</b> on anything that's running low</span></div></div>`;
+  const blocks = sec.subs.map((b) => {
+    let items = S.staples.items.filter((i) => i.section === sec.id && i.sub === b.id).sort(byName);
+    const n = items.filter((i) => i.need).length;
+    if (needOnly) items = items.filter((i) => i.need);
+    if (needOnly && !items.length) return '';
+    const rows = items.map((i) => {
+      const sub = [i.qty, i.note].filter(Boolean).join(' · ');
+      return `<div class="row need-row ${i.need ? 'is-need' : ''}"><button type="button" class="r-main as-btn" data-act="need-edit" data-id="${i.id}"><span class="r-name">${esc(i.name)}</span>${sub ? `<span class="r-sub">${esc(sub)}</span>` : ''}</button>
+        <button type="button" class="pill ${i.need ? 'need' : ''}" data-act="need-toggle" data-id="${i.id}" aria-pressed="${i.need}" aria-label="${esc(i.name)}: ${i.need ? 'needed' : 'have'}">${i.need ? 'Need' : 'Have'}</button></div>`;
+    }).join('');
+    return `<h2 class="section-label">${esc(b.name)} <span>${n ? `<b style="color:var(--sage)">${n} needed</b>` : ''}<button type="button" class="mini-add" data-act="need-add" data-sec="${sec.id}" data-sub="${b.id}" aria-label="Add to ${esc(b.name)}">+</button></span></h2>
+      ${rows ? `<div class="list">${rows}</div>` : `<button type="button" class="empty-row" data-act="need-add" data-sec="${sec.id}" data-sub="${b.id}">+ Add the first item</button>`}`;
+  }).join('');
+  return `<section class="screen">
+    <div class="head"><div class="head-left"><span class="eyebrow sage">${total ? total + ' to buy' : 'Weekly staples'}</span><h1 class="title">Items we need</h1></div>
+      <button type="button" class="icon-btn sage" data-act="need-add" data-sec="${sec.id}" aria-label="Add an item">${ICON.plus}</button></div>
+    <div class="chips scroll">${chips}</div>
+    ${banner}
+    ${blocks || '<div class="empty"><span class="e-title">Nothing needed here</span><span class="muted small">Turn off "Needed only" to see everything.</span></div>'}
+    <a class="link-btn" href="#/need/manage" style="align-self:center">Manage sections &amp; subcategories</a>
+  </section>`;
+}
+
+function viewNeedManage() {
+  const blocks = S.staples.sections.map((sec) => `<div class="card manage-card">
+      <div class="mc-head"><span class="mc-name">${esc(sec.name)}</span><button type="button" class="icon-btn" data-act="need-sec-menu" data-id="${sec.id}" aria-label="${esc(sec.name)} options">${ICON.more}</button></div>
+      ${sec.subs.map((b) => {
+        const n = S.staples.items.filter((i) => i.sub === b.id).length;
+        return `<div class="mc-row"><span>${esc(b.name)} <span class="muted small">· ${n} item${n === 1 ? '' : 's'}</span></span><button type="button" class="icon-btn" data-act="need-sub-menu" data-sec="${sec.id}" data-id="${b.id}" aria-label="${esc(b.name)} options" style="width:40px;height:40px">${ICON.more}</button></div>`;
+      }).join('')}
+      <button type="button" class="chip add" data-act="need-sub-add" data-id="${sec.id}" style="align-self:flex-start;color:var(--sage)">+ Add subcategory</button>
+    </div>`).join('');
+  return `<section class="screen">
+    <div class="topbar"><button type="button" class="icon-btn" data-act="back" data-fallback="#/need" aria-label="Back">${ICON.back}</button><span class="spacer"></span></div>
+    <div class="head-left"><h1 class="title">Sections &amp; subcategories</h1><span class="muted small">Sections are the tabs (Cleaning, Food). Subcategories group the items inside them.</span></div>
+    ${blocks}
+    <button type="button" class="btn sage block" data-act="need-sec-add">${ICON.plus}New section</button>
+  </section>`;
+}
+
+function textPrompt(title, label, value, placeholder) {
+  return new Promise((resolve) => {
+    openSheet(`<h2>${esc(title)}</h2><label class="field"><span>${esc(label)}</span><input id="tp-v" maxlength="40" value="${esc(value || '')}" placeholder="${esc(placeholder || '')}"></label>
+      <div class="err" id="tp-err" hidden>Please enter a name.</div>
+      <div class="actions"><button type="button" class="btn" id="tp-no">Cancel</button><button type="button" class="btn gold" id="tp-yes">Save</button></div>`);
+    const done = (v) => { closeSheet(); resolve(v); };
+    $('#tp-no').onclick = () => done(null);
+    $('.backdrop').onclick = () => done(null);
+    $('#tp-yes').onclick = () => { const v = $('#tp-v').value.trim(); if (!v) { $('#tp-err').hidden = false; return; } done(v); };
+  });
+}
+
+function subOptions(secId, selected) {
+  const sec = secById(secId);
+  return (sec ? sec.subs : []).map((b) => `<option value="${b.id}" ${b.id === selected ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
+}
+
+function itemSheet(item, secId, subId) {
+  const it = item || { name: '', section: secId || S.staples.sections[0].id, sub: subId || '', need: true, qty: '', note: '' };
+  if (!it.sub) it.sub = (secById(it.section).subs[0] || {}).id;
+  openSheet(`<h2>${item ? 'Edit item' : 'Add an item'}</h2>
+    <label class="field"><span>Item</span><input id="it-name" maxlength="60" value="${esc(it.name)}" placeholder="e.g. Dishwasher tablets" autocomplete="off"></label>
+    <div class="err" id="it-err" hidden>Please enter the item.</div>
+    <div class="two">
+      <label class="field"><span>Section</span><select id="it-sec">${S.staples.sections.map((x) => `<option value="${x.id}" ${x.id === it.section ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <label class="field"><span>Subcategory</span><select id="it-sub">${subOptions(it.section, it.sub)}</select></label>
+    </div>
+    <div class="two">
+      <label class="field"><span>Size / quantity</span><input id="it-qty" maxlength="30" value="${esc(it.qty)}" placeholder="Optional, e.g. 10 kg"></label>
+      <label class="field"><span>Note</span><input id="it-note" maxlength="60" value="${esc(it.note)}" placeholder="Optional, e.g. brand"></label>
+    </div>
+    <label class="switch"><span>Need it now</span><input type="checkbox" id="it-need" ${it.need ? 'checked' : ''}></label>
+    <div class="actions"><button type="button" class="btn" data-act="close-sheet">Cancel</button><button type="button" class="btn sage" data-act="need-save" data-id="${item ? item.id : ''}">Save</button></div>
+    ${item ? `<button type="button" class="btn danger block" data-act="need-delete" data-id="${item.id}">Delete item</button>` : ''}`);
+  $('#it-sec').addEventListener('change', (ev) => { $('#it-sub').innerHTML = subOptions(ev.target.value); });
+}
+
+const QTY_RE = /^((?:about\s+)?[\d\s.,/½¼¾⅓⅔⅛-]+(?:\s*(?:kg|g|grams?|ml|l|litres?|liters?|cups?|tbsp|tsp|tablespoons?|teaspoons?|cloves?|cans?|tins?|packets?|packs?|bunch(?:es)?|pieces?|slices?|x)\b)?(?:\s+of)?)\s+/i;
+function parseIngredient(line) {
+  const m = line.match(QTY_RE);
+  let name = m ? line.slice(m[0].length) : line;
+  name = name.replace(/\s*\(.*?\)\s*/g, ' ').replace(/,.*$/, '').trim();
+  name = name.charAt(0).toUpperCase() + name.slice(1);
+  return { name: name || line, qty: m ? m[1].trim() : '' };
+}
+function weekIngredients(days) {
+  const seen = new Set(); const out = [];
+  days.forEach((k) => {
+    const e = planEntry(k);
+    const m = e && e.mealId ? mealById(e.mealId) : null;
+    if (m) lines(m.ingredients).forEach((l) => { const key = l.toLowerCase(); if (!seen.has(key)) { seen.add(key); out.push(l); } });
+  });
+  return out;
+}
+function findItemByName(name) { const n = name.trim().toLowerCase(); return S.staples.items.find((i) => i.name.trim().toLowerCase() === n); }
+
+function ingredientsSheet(title, ingLines) {
+  const food = S.staples.sections.find((x) => /food/i.test(x.name)) || S.staples.sections[0];
+  if (!food) { toast('Add a section in Items we need first'); return; }
+  const pantry = food.subs.find((b) => /pantry/i.test(b.name)) || food.subs[0];
+  const rows = ingLines.map((l, i) => {
+    const pi = parseIngredient(l);
+    const ex = findItemByName(pi.name);
+    const tag = ex ? (ex.need ? ' <span class="muted small">— already on the list</span>' : ' <span class="muted small">— in your staples</span>') : '';
+    return `<label class="check"><input type="checkbox" class="ing-pick" data-i="${i}" ${ex && ex.need ? '' : 'checked'}><span>${esc(pi.name)}${pi.qty ? ` <span class="muted small">(${esc(pi.qty)})</span>` : ''}${tag}</span></label>`;
+  }).join('');
+  openSheet(`<h2>${esc(title)}</h2><p class="muted small">Untick anything you already have. Items already in your staples are marked as needed; new ones are added to the subcategory below.</p>
+    <div class="checks pick">${rows}</div>
+    <div class="two"><label class="field"><span>New items go in</span><select id="ing-sec">${S.staples.sections.map((x) => `<option value="${x.id}" ${x.id === food.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <label class="field"><span>Subcategory</span><select id="ing-sub">${subOptions(food.id, pantry && pantry.id)}</select></label></div>
+    <div class="actions"><button type="button" class="btn" data-act="close-sheet">Cancel</button><button type="button" class="btn sage" data-act="need-ing-add">Add to list</button></div>`);
+  $('#ing-sec').addEventListener('change', (ev) => { $('#ing-sub').innerHTML = subOptions(ev.target.value); });
+  ingredientsSheet.lines = ingLines;
+}
+
+function needShareText(full) {
+  const d = new Date().toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
+  const out = [`${full ? 'Staples list' : 'Items we need'} — ${d}`];
+  S.staples.sections.forEach((sec) => {
+    const secItems = S.staples.items.filter((i) => i.section === sec.id && (full || i.need));
+    if (!secItems.length) return;
+    out.push('', sec.name.toUpperCase());
+    sec.subs.forEach((b) => {
+      const its = secItems.filter((i) => i.sub === b.id).sort(byName);
+      if (!its.length) return;
+      out.push(b.name);
+      its.forEach((i) => out.push(`${full && !i.need ? '◦' : '•'} ${i.name}${i.qty ? ` (${i.qty})` : ''}${i.note ? ` — ${i.note}` : ''}${full && i.need ? '  ← NEED' : ''}`));
+    });
+  });
+  out.push('', 'Sent from LyndSync');
+  return out.join('\n');
+}
+
+function needShareSheet(full) {
+  shareSheet(full ? 'Send full staples list' : 'Send shopping list', needShareText(full));
+  const box = $('.sheet .share-preview');
+  box.insertAdjacentHTML('beforebegin', `<div class="chips"><button type="button" class="chip sage-chip ${full ? '' : 'on'}" data-act="need-share-mode" data-full="0">Only items needed</button><button type="button" class="chip sage-chip ${full ? 'on' : ''}" data-act="need-share-mode" data-full="1">Full list</button></div>`);
+}
+
 /* ---------- Dropbox backup ---------- */
 let autoTimer = null;
 let backupBusy = false;
@@ -581,7 +762,7 @@ function onWifi() {
 }
 
 function backupText() {
-  return JSON.stringify({ app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories, plan: S.plan } }, null, 2);
+  return JSON.stringify({ app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories, plan: S.plan, staples: S.staples } }, null, 2);
 }
 
 function dropboxRows() {
@@ -657,7 +838,8 @@ async function applyBackup(payload, sourceLabel) {
   S.meals = data.meals;
   S.categories = data.categories.length ? data.categories : S.categories;
   if (data.plan && typeof data.plan === 'object') S.plan = data.plan;
-  await Promise.all([save('meals'), save('categories'), save('plan')]);
+  if (data.staples && Array.isArray(data.staples.sections) && Array.isArray(data.staples.items)) S.staples = data.staples;
+  await Promise.all([save('meals'), save('categories'), save('plan'), save('staples')]);
   toast('Backup restored');
   route();
   return true;
@@ -774,7 +956,7 @@ document.addEventListener('click', async (e) => {
 
   if (act === 'open-meal') { e.preventDefault(); location.hash = '#/meal/' + id; return; }
   if (act === 'plan-today') { planWeek = weekStart(new Date()); planDay = dkey(new Date()); return; }
-  if (act === 'plan-select') { planDay = el.dataset.day; route(); return; }
+  if (act === 'plan-select') { planDay = el.dataset.day; refresh(); return; }
   if (act === 'plan-week') {
     const step = +el.dataset.step;
     planWeek = step === 0 ? weekStart(new Date()) : addDays(planWeek, 7 * step);
@@ -813,6 +995,119 @@ document.addEventListener('click', async (e) => {
     await setPlan(el.dataset.day, { mealId: id });
     closeSheet();
     toast('Planned for ' + dayLabel(el.dataset.day));
+    return;
+  }
+  if (act === 'need-sec') { needSection = id; refresh(); return; }
+  if (act === 'need-only') { needOnly = !needOnly; refresh(); return; }
+  if (act === 'need-toggle') { const it = itemById(id); if (!it) return; it.need = !it.need; await save('staples'); refresh(); return; }
+  if (act === 'need-add') { itemSheet(null, el.dataset.sec || needSection, el.dataset.sub); return; }
+  if (act === 'need-edit') { const it = itemById(id); if (it) itemSheet(it); return; }
+  if (act === 'need-save') {
+    const name = $('#it-name').value.trim();
+    if (!name) { $('#it-err').hidden = false; return; }
+    const data = { name, section: $('#it-sec').value, sub: $('#it-sub').value, qty: $('#it-qty').value.trim(), note: $('#it-note').value.trim(), need: $('#it-need').checked };
+    if (!data.sub) { toast('Add a subcategory to that section first'); return; }
+    if (id) Object.assign(itemById(id), data);
+    else {
+      const dup = findItemByName(name);
+      if (dup) { Object.assign(dup, data); toast(name + ' was already on the list — updated'); }
+      else S.staples.items.push({ id: 'i' + uid(), ...data });
+    }
+    await save('staples'); closeSheet();
+    needSection = data.section;
+    if (!id) toast(name + (data.need ? ' added — needed' : ' added'));
+    refresh(); return;
+  }
+  if (act === 'need-delete') {
+    const it = itemById(id); if (!it) return;
+    closeSheet();
+    const ok = await confirmSheet('Delete ' + it.name + '?', 'It will be removed from your staples list.');
+    if (!ok) return;
+    S.staples.items = S.staples.items.filter((x) => x.id !== id);
+    await save('staples'); toast('Item deleted'); refresh(); return;
+  }
+  if (act === 'need-share') { if (!needCount()) { toast('Nothing is marked as needed'); return; } needShareSheet(false); return; }
+  if (act === 'need-share-mode') { needShareSheet(el.dataset.full === '1'); return; }
+  if (act === 'need-done') {
+    const n = needCount();
+    const ok = await confirmSheet('Shopping done?', `This marks all ${n} needed item${n === 1 ? '' : 's'} as "Have", ready for next week's check.`, 'Mark all as Have', false);
+    if (!ok) return;
+    S.staples.items.forEach((i) => { i.need = false; });
+    await save('staples'); toast('All stocked up'); refresh(); return;
+  }
+  if (act === 'need-sec-add') {
+    const name = await textPrompt('New section', 'Section name', '', 'e.g. Pets');
+    if (!name) return;
+    const sid = 's' + uid();
+    S.staples.sections.push({ id: sid, name, subs: [{ id: sid + 'b1', name: 'General' }] });
+    await save('staples'); toast('Section added'); route(); return;
+  }
+  if (act === 'need-sec-menu') {
+    const sec = secById(id); if (!sec) return;
+    openSheet(`<h2>${esc(sec.name)}</h2><div class="menu"><button type="button" data-act="need-sec-rename" data-id="${id}">Rename section</button><button type="button" class="danger" data-act="need-sec-delete" data-id="${id}">Delete section</button><button type="button" data-act="close-sheet">Cancel</button></div>`);
+    return;
+  }
+  if (act === 'need-sec-rename') {
+    const sec = secById(id); closeSheet();
+    const name = await textPrompt('Rename section', 'Section name', sec.name);
+    if (!name) return;
+    sec.name = name; await save('staples'); route(); return;
+  }
+  if (act === 'need-sec-delete') {
+    const sec = secById(id); closeSheet();
+    if (S.staples.sections.length === 1) { toast('You need at least one section'); return; }
+    const n = S.staples.items.filter((i) => i.section === id).length;
+    const ok = await confirmSheet('Delete ' + sec.name + '?', n ? `Its ${n} item${n === 1 ? '' : 's'} will be deleted too.` : 'It has no items.');
+    if (!ok) return;
+    S.staples.sections = S.staples.sections.filter((x) => x.id !== id);
+    S.staples.items = S.staples.items.filter((i) => i.section !== id);
+    await save('staples'); toast('Section deleted'); route(); return;
+  }
+  if (act === 'need-sub-add') {
+    const sec = secById(id);
+    const name = await textPrompt('New subcategory in ' + sec.name, 'Subcategory name', '', 'e.g. Fridge');
+    if (!name) return;
+    sec.subs.push({ id: 'b' + uid(), name }); await save('staples'); toast('Subcategory added'); route(); return;
+  }
+  if (act === 'need-sub-menu') {
+    const sec = secById(el.dataset.sec); const sb = sec && sec.subs.find((b) => b.id === id); if (!sb) return;
+    openSheet(`<h2>${esc(sb.name)}</h2><div class="menu"><button type="button" data-act="need-sub-rename" data-sec="${sec.id}" data-id="${id}">Rename subcategory</button><button type="button" class="danger" data-act="need-sub-delete" data-sec="${sec.id}" data-id="${id}">Delete subcategory</button><button type="button" data-act="close-sheet">Cancel</button></div>`);
+    return;
+  }
+  if (act === 'need-sub-rename') {
+    const sec = secById(el.dataset.sec); const sb = sec.subs.find((b) => b.id === id); closeSheet();
+    const name = await textPrompt('Rename subcategory', 'Subcategory name', sb.name);
+    if (!name) return;
+    sb.name = name; await save('staples'); route(); return;
+  }
+  if (act === 'need-sub-delete') {
+    const sec = secById(el.dataset.sec); const sb = sec.subs.find((b) => b.id === id); closeSheet();
+    if (sec.subs.length === 1) { toast('A section needs at least one subcategory'); return; }
+    const n = S.staples.items.filter((i) => i.sub === id).length;
+    const ok = await confirmSheet('Delete ' + sb.name + '?', n ? `Its ${n} item${n === 1 ? '' : 's'} will be deleted too.` : 'It has no items.');
+    if (!ok) return;
+    sec.subs = sec.subs.filter((b) => b.id !== id);
+    S.staples.items = S.staples.items.filter((i) => i.sub !== id);
+    await save('staples'); toast('Subcategory deleted'); route(); return;
+  }
+  if (act === 'need-from-meal') { const m = mealById(id); if (m) ingredientsSheet('Add ' + m.name + ' ingredients', lines(m.ingredients)); return; }
+  if (act === 'need-from-week') {
+    const days = [0, 1, 2, 3, 4, 5, 6].map((i) => dkey(addDays(planWeek, i)));
+    ingredientsSheet('Add ' + weekName(planWeek).toLowerCase() + '\'s ingredients', weekIngredients(days)); return;
+  }
+  if (act === 'need-ing-add') {
+    const secId = $('#ing-sec').value; const subId = $('#ing-sub').value;
+    if (!subId) { toast('Pick a subcategory'); return; }
+    let added = 0; let marked = 0;
+    $$('.ing-pick').forEach((cb) => {
+      if (!cb.checked) return;
+      const pi = parseIngredient(ingredientsSheet.lines[+cb.dataset.i]);
+      const ex = findItemByName(pi.name);
+      if (ex) { if (!ex.need) marked++; ex.need = true; if (!ex.qty && pi.qty) ex.qty = pi.qty; }
+      else { S.staples.items.push({ id: 'i' + uid(), name: pi.name, section: secId, sub: subId, need: true, qty: pi.qty, note: '' }); added++; }
+    });
+    await save('staples'); closeSheet();
+    toast(added + marked ? `${added + marked} item${added + marked === 1 ? '' : 's'} added to Items we need` : 'Nothing new to add');
     return;
   }
   if (act === 'export') { exportBackup(); return; }

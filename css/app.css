@@ -212,3 +212,26 @@ button.row { width: 100%; background: none; border: none; border-bottom: 1px sol
 .sheet .menu button { color: var(--text); }
 .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
 .clear-link { border: none; background: none; color: var(--muted); font-size: 13px; font-weight: 700; padding: 10px 0 10px 12px; margin: -10px 0; }
+
+/* Items we need (v1.03) */
+.icon-btn.sage, .btn.sage { background: var(--sage); border: none; color: #12201A; }
+.chip.sage-chip.on { background: var(--sage); border-color: var(--sage); color: #12201A; }
+.need-banner { display: flex; flex-direction: column; gap: 12px; background: var(--sage-bg); border: 1px solid var(--sage-line); border-radius: 22px; padding: 16px 18px; }
+.need-banner .r-main { display: flex; flex-direction: column; gap: 3px; }
+.need-banner .nb-title { font-family: var(--serif); font-size: 24px; color: var(--sage); }
+.need-banner .small { color: var(--muted); }
+.as-btn { background: none; border: none; padding: 0; text-align: left; color: var(--text); cursor: pointer; }
+.need-row .r-name { font-weight: 500; color: var(--muted); }
+.need-row.is-need .r-name { font-weight: 700; color: var(--text); }
+.pill { flex: none; min-width: 64px; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--dash); background: transparent; color: var(--muted); font-size: 13px; font-weight: 700; }
+.pill.need { background: var(--sage); border-color: var(--sage); color: #12201A; }
+.section-label .mini-add { margin-left: 10px; width: 30px; height: 30px; border-radius: 15px; border: 1px solid var(--line); background: var(--card); color: var(--sage); font-size: 18px; font-weight: 600; line-height: 1; vertical-align: middle; }
+.empty-row { border: 1px dashed var(--dash); background: transparent; border-radius: 16px; min-height: 52px; color: var(--sage); font-weight: 600; font-size: 14px; }
+.manage-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.mc-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.mc-name { font-family: var(--serif); font-size: 24px; }
+.mc-row { display: flex; align-items: center; justify-content: space-between; min-height: 48px; border-top: 1px solid var(--line2); font-size: 15px; font-weight: 600; }
+.manage-card .chip.add { margin-top: 8px; }
+.checks.pick input:checked + span { color: var(--text); text-decoration: none; }
+.checks.pick input:not(:checked) + span { color: var(--faint); }
+.checks.pick input:checked { background: var(--sage); border-color: var(--sage); }
