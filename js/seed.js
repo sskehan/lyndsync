@@ -33,9 +33,9 @@ SEED.staples = [
 
 /* Starting Wish list & Inventory categories. Types are used to group and sort; fields are the details asked for. */
 SEED.wish = [
-  { name: 'BAGS', types: ['Crossbody bags', 'Shoulder bags', 'Tote bags', 'Backpack bags', 'Clutches / Pouches', 'Luggage/Travel Bags'], fields: ['Colour', 'Size', 'Brand', 'Material'] },
-  { name: 'PERFUME', types: [], fields: ['Colour', 'Size', 'Brand'] },
-  { name: 'SHOES', types: ['Sneakers', 'Loafers', 'Flats', 'Formal', 'Sandals/Slippers'], fields: ['Colour', 'Size', 'Brand'] },
-  { name: 'WATER BOTTLE / TUMBLER', types: [], fields: ['Colour', 'Size', 'Brand'] },
-  { name: 'OTHERS', types: [], fields: ['Colour', 'Size', 'Brand'] }
+  { name: 'BAGS', types: ['Crossbody bags', 'Shoulder bags', 'Tote bags', 'Backpack bags', 'Clutches / Pouches', 'Luggage/Travel Bags'], fields: ['Brand', 'Colour', 'Size', 'Material'] },
+  { name: 'PERFUME', types: [], fields: ['Brand', 'Colour', 'Size'] },
+  { name: 'SHOES', types: ['Sneakers', 'Loafers', 'Flats', 'Formal', 'Sandals/Slippers'], fields: ['Brand', 'Colour', 'Size'] },
+  { name: 'WATER BOTTLE / TUMBLER', types: [], fields: ['Brand', 'Colour', 'Size'] },
+  { name: 'OTHERS', types: [], fields: ['Brand', 'Colour', 'Size'] }
 ];

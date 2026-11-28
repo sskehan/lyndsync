@@ -135,6 +135,7 @@ function viewWishItem(id) {
     ${it.notes ? `<div class="card" style="padding:14px 16px"><span class="c-k">Notes</span><p style="margin-top:4px;white-space:pre-wrap">${esc(it.notes)}</p></div>` : ''}
     ${it.list === 'wish' ? `<button type="button" class="btn rose block" data-act="w-tick" data-id="${it.id}">I got it — move to Inventory</button>` : ''}
     ${hist ? `<h2 class="section-label">History</h2><div class="card" style="padding:14px 16px">${hist}</div>` : ''}
+    <div class="actions" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><a class="btn" href="#/wishes/item/${it.id}/edit">${ICON.edit}Edit item</a><button type="button" class="btn danger" data-act="w-del-item" data-id="${it.id}">Delete item</button></div>
   </section>`;
 }
 
@@ -227,7 +228,7 @@ function viewWishManage() {
       <div class="mc-head"><span class="mc-name">${esc(c.name)} <span class="muted small" style="font-family:var(--sans)">· ${n} item${n === 1 ? '' : 's'}</span></span><button type="button" class="icon-btn" data-act="w-m-cat" data-id="${c.id}" aria-label="${esc(c.name)} options">${ICON.more}</button></div>
       <span class="group-label">Types (group &amp; sort by)</span>
       <div class="chips">${c.types.map((t) => `<button type="button" class="chip" data-act="w-m-type" data-cat="${c.id}" data-id="${t.id}">${esc(t.name)}</button>`).join('')}<button type="button" class="chip add rose-add" data-act="w-m-addtype" data-cat="${c.id}">+ Type</button></div>
-      <span class="group-label">Details asked for</span>
+      <span class="group-label">Details asked for (in display order — tap to move)</span>
       <div class="chips">${c.fields.map((f, i) => `<button type="button" class="chip" data-act="w-m-field" data-cat="${c.id}" data-i="${i}">${esc(f)}</button>`).join('')}<button type="button" class="chip add rose-add" data-act="w-m-addfield" data-cat="${c.id}">+ Detail</button></div>
     </div>`;
   }).join('');
@@ -397,8 +398,29 @@ async function wishAction(act, el) {
   }
   if (act === 'w-m-field') {
     const c = wCat(el.dataset.cat); const f = c.fields[+el.dataset.i];
-    moveSheet(f, [['w-m-field-rename', 'Rename detail', `data-cat="${c.id}" data-i="${el.dataset.i}"`], ['w-m-field-delete', 'Delete detail', `data-cat="${c.id}" data-i="${el.dataset.i}"`, true]]);
+    const i = +el.dataset.i;
+    const opts = [];
+    if (i > 0) opts.push(['w-m-field-move', 'Move earlier (shows sooner)', `data-cat="${c.id}" data-i="${i}" data-step="-1"`]);
+    if (i < c.fields.length - 1) opts.push(['w-m-field-move', 'Move later', `data-cat="${c.id}" data-i="${i}" data-step="1"`]);
+    opts.push(['w-m-field-rename', 'Rename detail', `data-cat="${c.id}" data-i="${i}"`], ['w-m-field-delete', 'Delete detail', `data-cat="${c.id}" data-i="${i}"`, true]);
+    moveSheet(f, opts);
     return;
+  }
+  if (act === 'w-m-field-move') {
+    const c = wCat(el.dataset.cat); const i = +el.dataset.i; const j = i + (+el.dataset.step);
+    if (j < 0 || j >= c.fields.length) return;
+    [c.fields[i], c.fields[j]] = [c.fields[j], c.fields[i]];
+    closeSheet(); await save('wish'); route(); return;
+  }
+  if (act === 'w-del-item') {
+    const it = wItem(id); if (!it) return;
+    const ok = await confirmSheet('Delete ' + it.name + '?', 'This removes it from LyndSync.');
+    if (!ok) return;
+    const back = it.list === 'inv' ? '#/wishes/inv' : '#/wishes';
+    S.wish.items = S.wish.items.filter((x) => x.id !== it.id);
+    await dropPhoto(it.photo);
+    await save('wish'); toast('Item deleted');
+    location.replace(back); return;
   }
   if (act === 'w-m-field-rename') {
     const c = wCat(el.dataset.cat); const i = +el.dataset.i; const old = c.fields[i]; closeSheet();
@@ -419,7 +441,7 @@ async function wishAction(act, el) {
 }
 
 function newWishCat(name) {
-  const c = { id: 'w' + uid(), name, types: [], fields: ['Colour', 'Size', 'Brand'] };
+  const c = { id: 'w' + uid(), name, types: [], fields: ['Brand', 'Colour', 'Size'] };
   const oi = S.wish.cats.findIndex((x) => /^others?$/i.test(x.name.trim()));
   if (oi >= 0) S.wish.cats.splice(oi, 0, c); else S.wish.cats.push(c);
   return c;

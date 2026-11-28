@@ -1,5 +1,5 @@
 /* LyndSync — app logic */
-const VERSION = '1.05';
+const VERSION = '1.051';
 
 /* ---------- State ---------- */
 const S = { meals: [], categories: [], plan: {}, staples: null, wish: null, photos: {}, settings: {} };
@@ -38,6 +38,15 @@ async function load() {
   S.photos = cleanPhotos(photos);
   if (wish && Array.isArray(wish.cats) && Array.isArray(wish.items)) S.wish = wish;
   else { S.wish = seedWish(); await DB.set('wish', S.wish); }
+  if (!S.settings.brandFirst) {           // v1.051: show Brand first, then Colour
+    S.wish.cats.forEach((c) => {
+      const lower = c.fields.map((f) => f.toLowerCase());
+      const b = lower.indexOf('brand'); const col = lower.findIndex((f) => /^colou?r$/.test(f));
+      if (b >= 0 && col >= 0) { const bf = c.fields[b]; const cf = c.fields[col]; c.fields = [bf, cf].concat(c.fields.filter((f) => f !== bf && f !== cf)); }
+    });
+    S.settings.brandFirst = true;
+    await Promise.all([DB.set('wish', S.wish), DB.set('settings', S.settings)]);
+  }
   if (staples && Array.isArray(staples.sections) && Array.isArray(staples.items)) S.staples = staples;
   else { S.staples = seedStaples(); await DB.set('staples', S.staples); }
   S.meals = Array.isArray(meals) ? meals : [];
@@ -678,6 +687,7 @@ function viewNeed() {
     <div class="chips scroll">${chips}</div>
     ${banner}
     ${blocks || '<div class="empty"><span class="e-title">Nothing needed here</span><span class="muted small">Turn off "Needed only" to see everything.</span></div>'}
+    <p class="muted small" style="text-align:center;margin:0">Tap an item's name to edit, move or delete it.</p>
     <a class="link-btn" href="#/need/manage" style="align-self:center">Manage sections &amp; subcategories</a>
   </section>`;
 }

@@ -15,6 +15,7 @@ Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her 
 | 1.031 | Planner: type any dinner — add it to Dinner ideas and plan it, or plan it just this once |
 | 1.04 | Wish List & Inventory (categories with types & details, tick off → Inventory, manual Inventory items, needs-a-type sorting, Categories & types manager); larger Home logo |
 | 1.05 | Photos on meals and wish/inventory items (camera or gallery, rotate, crop, zoom, compressed to ~1000 px JPEG), full check of every screen and link |
+| 1.051 | Brand shown first then Colour on wish/inventory items; reorder details; Edit/Delete buttons on item page; edit hint on Items we need |
 
 ## Folder layout
 ```
