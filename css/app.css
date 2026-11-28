@@ -235,3 +235,4 @@ button.row { width: 100%; background: none; border: none; border-bottom: 1px sol
 .checks.pick input:checked + span { color: var(--text); text-decoration: none; }
 .checks.pick input:not(:checked) + span { color: var(--faint); }
 .checks.pick input:checked { background: var(--sage); border-color: var(--sage); }
+.new-meal-opts { border: 1px solid var(--gold-line); background: var(--gold-bg); border-radius: 16px; padding: 0 12px; margin-bottom: 4px; }

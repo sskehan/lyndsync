@@ -12,6 +12,7 @@ Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her 
 | 1.01 | Dropbox backup: auto on Wi-Fi, latest + 30 daily copies, restore |
 | 1.02 | Meal Planner (Mon–Sun, pick/swap/notes, share by SMS or Messenger, plan from a recipe, Home "Tonight" card); dark in-app logo |
 | 1.03 | Items We Need (sections & subcategories, Need/Have, share by SMS or Messenger, shopping done, add from a recipe or the week's plan) |
+| 1.031 | Planner: type any dinner — add it to Dinner ideas and plan it, or plan it just this once |
 | 1.04 | Wish List & Inventory *(planned)* |
 | 1.05 | Import Lyndsey's list *(planned)* |
 | 1.06 | Polish, photos *(planned)* |

@@ -1,6 +1,6 @@
 /* LyndSync service worker — keeps the app working offline. */
-const VERSION = '1.03';
-const BUILD = 2; // bump to force a fresh download of every file
+const VERSION = '1.031';
+const BUILD = 1; // bump to force a fresh download of every file
 const CACHE = 'lyndsync-' + VERSION + '-' + BUILD;
 const ASSETS = [
   './',

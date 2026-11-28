@@ -1,5 +1,5 @@
 /* LyndSync — app logic */
-const VERSION = '1.03';
+const VERSION = '1.031';
 
 /* ---------- State ---------- */
 const S = { meals: [], categories: [], plan: {}, staples: null, settings: {} };
@@ -507,18 +507,22 @@ function pickList(q, k) {
   const cur = S.plan[k] && S.plan[k].mealId;
   const match = S.meals.filter((m) => !t || m.name.toLowerCase().includes(t) || catNames(m.cats).some((n) => n.toLowerCase().includes(t))).sort(byName);
   const btn = (m) => `<button type="button" data-act="plan-set" data-id="${m.id}">${m.fav ? '<span style="color:var(--gold)">★</span> ' : ''}${esc(m.name)}${m.id === cur ? ' <span class="muted small">(current)</span>' : ''}</button>`;
-  if (!S.meals.length) return '<p class="muted small">No meals yet — add some in Dinner ideas first.</p>';
-  if (!match.length) return `<p class="muted small">No meals match "${esc(q)}".</p>`;
+  const typed = (q || '').trim();
+  const exact = typed && S.meals.some((m) => m.name.trim().toLowerCase() === typed.toLowerCase());
+  const addNew = typed && !exact ? `<div class="menu new-meal-opts"><button type="button" data-act="plan-new-meal" data-name="${esc(typed)}"><span style="color:var(--gold)">+</span> Add "${esc(typed)}" to Dinner ideas and plan it</button><button type="button" data-act="plan-once" data-name="${esc(typed)}"><span class="muted">↳</span> Plan "${esc(typed)}" just this once <span class="muted small">(not saved)</span></button></div>` : '';
+  const hint = !typed ? '<p class="muted small">Type a dinner name above. If it isn\'t in your list yet, you can add it right here.</p>' : '';
+  if (!S.meals.length) return hint + addNew;
+  if (!match.length) return addNew;
   const favs = match.filter((m) => m.fav);
   const rest = match.filter((m) => !m.fav);
-  return (favs.length ? `<div class="group-label">Family favourites</div><div class="menu">${favs.map(btn).join('')}</div>` : '')
+  return hint + addNew + (favs.length ? `<div class="group-label">Family favourites</div><div class="menu">${favs.map(btn).join('')}</div>` : '')
     + (rest.length ? `<div class="group-label">${favs.length ? 'All other meals' : 'All meals'}</div><div class="menu">${rest.map(btn).join('')}</div>` : '');
 }
 
 function openPicker() {
   const k = planDay;
   openSheet(`<h2>Dinner for ${esc(dayLabel(k, true))}</h2>
-    <label class="search">${ICON.search}<input id="pk-q" type="search" placeholder="Search meals" aria-label="Search meals" autocomplete="off"></label>
+    <label class="search">${ICON.search}<input id="pk-q" type="search" placeholder="Search or type a new dinner" aria-label="Search or type a new dinner" autocomplete="off"></label>
     <div class="chips"><button type="button" class="chip" data-act="plan-quick" data-note="Takeaway night">Takeaway night</button><button type="button" class="chip" data-act="plan-quick" data-note="Leftovers">Leftovers</button><button type="button" class="chip" data-act="plan-quick" data-note="Eating out">Eating out</button></div>
     <div id="pk-list">${pickList('', k)}</div>
     <button type="button" class="btn block" data-act="close-sheet">Cancel</button>`);
@@ -968,6 +972,16 @@ document.addEventListener('click', async (e) => {
     toast(mealById(id).name + ' planned for ' + dayLabel(planDay));
     route(); return;
   }
+  if (act === 'plan-new-meal') {
+    const name = el.dataset.name.trim();
+    const mealId = 'm' + uid();
+    S.meals.push({ id: mealId, created: Date.now(), updated: Date.now(), name, fav: false, cats: [], time: null, serves: null, ingredients: '', method: '', notes: '' });
+    await save('meals');
+    await setPlan(planDay, { mealId });
+    toast(name + ' added to Dinner ideas and planned');
+    route(); return;
+  }
+  if (act === 'plan-once') { await setPlan(planDay, { mealId: null, note: el.dataset.name.trim() }); toast('Planned for ' + dayLabel(planDay)); route(); return; }
   if (act === 'plan-quick') { await setPlan(planDay, { mealId: null, note: el.dataset.note }); route(); return; }
   if (act === 'plan-note') { openNote(); return; }
   if (act === 'plan-note-save') { await setPlan(planDay, { note: $('#pn-text').value.trim() }); route(); return; }
