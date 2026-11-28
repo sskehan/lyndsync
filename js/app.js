@@ -1,8 +1,8 @@
 /* LyndSync — app logic */
-const VERSION = '1.031';
+const VERSION = '1.04';
 
 /* ---------- State ---------- */
-const S = { meals: [], categories: [], plan: {}, staples: null, settings: {} };
+const S = { meals: [], categories: [], plan: {}, staples: null, wish: null, settings: {} };
 let navCount = 0;          // in-app navigations, for the back button
 let dinnersQuery = '';     // search text kept while moving around
 let recipeTab = 'ing';     // last tab used on a recipe
@@ -34,7 +34,9 @@ const ICON = {
 
 /* ---------- Data ---------- */
 async function load() {
-  const [meals, categories, settings, plan, staples] = await Promise.all([DB.get('meals'), DB.get('categories'), DB.get('settings'), DB.get('plan'), DB.get('staples')]);
+  const [meals, categories, settings, plan, staples, wish] = await Promise.all([DB.get('meals'), DB.get('categories'), DB.get('settings'), DB.get('plan'), DB.get('staples'), DB.get('wish')]);
+  if (wish && Array.isArray(wish.cats) && Array.isArray(wish.items)) S.wish = wish;
+  else { S.wish = seedWish(); await DB.set('wish', S.wish); }
   if (staples && Array.isArray(staples.sections) && Array.isArray(staples.items)) S.staples = staples;
   else { S.staples = seedStaples(); await DB.set('staples', S.staples); }
   S.meals = Array.isArray(meals) ? meals : [];
@@ -50,7 +52,7 @@ async function load() {
 
 async function save(key) {
   await DB.set(key, S[key]);
-  if (key === 'meals' || key === 'categories' || key === 'plan' || key === 'staples') {
+  if (key === 'meals' || key === 'categories' || key === 'plan' || key === 'staples' || key === 'wish') {
     S.settings.lastChange = Date.now();
     await DB.set('settings', S.settings);
     scheduleAutoBackup();
@@ -143,7 +145,12 @@ function route() {
   else if (a === 'plan') { html = viewPlan(); tab = 'plan'; }
   else if (a === 'need' && b === 'manage') { html = viewNeedManage(); tab = 'need'; }
   else if (a === 'need') { html = viewNeed(); tab = 'need'; }
-  else if (a === 'wishes') { html = viewSoon('wishes'); tab = 'wishes'; }
+  else if (a === 'wishes' && b === 'inv') { html = viewWish('inv'); tab = 'wishes'; }
+  else if (a === 'wishes' && b === 'manage') { html = viewWishManage(); tab = 'wishes'; }
+  else if (a === 'wishes' && b === 'new') { html = viewWishEdit(null, c, parts[3]); nav = false; }
+  else if (a === 'wishes' && b === 'item' && parts[3] === 'edit') { html = viewWishEdit(c); nav = false; }
+  else if (a === 'wishes' && b === 'item') { html = viewWishItem(c); tab = 'wishes'; }
+  else if (a === 'wishes') { html = viewWish('wish'); tab = 'wishes'; }
   else if (a === 'dinners') { html = viewDinners(b, c); tab = 'dinners'; }
   else if (a === 'categories') { html = viewCategories(); tab = 'dinners'; }
   else if (a === 'meal' && b === 'new') { html = viewMealEdit(null, c); nav = false; }
@@ -214,14 +221,14 @@ function viewHome() {
       <div class="hero-actions"><span class="btn gold sm">${meal || (e && e.note) ? 'View the week' : 'Plan tonight'}</span>${meal ? `<span class="btn sm" data-act="open-meal" data-id="${meal.id}">Open recipe</span>` : ''}</div></a>`;
   }
   return `<section class="screen">
-    <div class="head"><div class="head-left"><span class="eyebrow">${esc(today)}</span><h1 class="title lg">${greeting()},<br>Lyndsey</h1></div>
+    <div class="head home-head"><div class="head-left"><span class="eyebrow">${esc(today)}</span><h1 class="title lg">${greeting()},<br>Lyndsey</h1></div>
       <a href="#/settings" aria-label="Settings"><img class="logo-sm" src="icons/logo-dark-256.png" alt=""></a></div>
     ${hero}
     <div class="tiles">
       <a class="tile gold" href="#/dinners">${ICON.fork.replace('<svg', '<svg')}<div><div class="t-name">Dinners</div><div class="t-sub">${total} idea${total === 1 ? '' : 's'}</div></div></a>
       <a class="tile sage" href="#/need">${ICON.list}<div><div class="t-name">Items we need</div><div class="t-sub">${needCount() ? needCount() + ' to buy' : 'All stocked'}</div></div></a>
       <a class="tile wide" href="#/dinners/fav"><span style="font-size:26px;color:var(--gold);width:30px;text-align:center">★</span><div><div class="t-name">Family favourites</div><div class="t-sub">${favs.length ? favs.length + ' the kids always eat' : 'Tap ★ on a meal to add it'}</div></div></a>
-      <a class="tile rose wide" href="#/wishes">${ICON.heart}<div><div class="t-name">Wish list &amp; inventory</div><span class="soon">COMING v1.04</span></div></a>
+      <a class="tile rose wide" href="#/wishes">${ICON.heart}<div><div class="t-name">Wish list &amp; inventory</div><div class="t-sub">${wCount('wish')} wish${wCount('wish') === 1 ? '' : 'es'} · ${wCount('inv')} owned</div></div></a>
     </div>
   </section>`;
 }
@@ -340,7 +347,7 @@ function viewMeal(id) {
     <div class="head-left"><span class="eyebrow gold">${m.fav ? '★ Family favourite' : 'Dinner idea'}</span><h1 class="title">${esc(m.name)}</h1></div>
     ${(m.cats || []).length || meta ? `<div class="meta">${catNames(m.cats).map((n) => `<span class="tag gold">${esc(n)}</span>`).join('')}${meta}</div>` : ''}
     <div class="hero-actions" style="margin-top:0"><button type="button" class="btn sm" data-act="plan-meal" data-id="${m.id}">${ICON.cal}Add to planner</button>${ing.length ? `<button type="button" class="btn sm" data-act="need-from-meal" data-id="${m.id}" style="border-color:var(--sage-line);color:var(--sage)">${ICON.plus}Items we need</button>` : ''}</div>
-    <div class="seg" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${recipeTab === k}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
+    <div class="seg recipe-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${recipeTab === k}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     <div>${body}</div>
   </section>`;
 }
@@ -413,7 +420,7 @@ function viewSettings() {
     <div class="list">
       ${installPrompt ? `<div class="set-row"><div class="r-main"><span style="font-weight:600">Install LyndSync</span><span class="muted small">Adds it to the home screen</span></div><button type="button" class="btn gold sm" data-act="install">Install</button></div>` : ''}
       <div class="set-row"><div class="r-main"><span style="font-weight:600">Check for updates</span><span class="muted small">Looks for a newer version</span></div><button type="button" class="btn sm" data-act="check-update">Check</button></div>
-      <div class="set-row"><div class="r-main"><span style="font-weight:600">On this phone</span><span class="muted small">${S.meals.length} meal${S.meals.length === 1 ? '' : 's'} · ${S.categories.length} categories · ${Object.keys(S.plan).length} planned nights · ${S.staples.items.length} staples</span></div></div>
+      <div class="set-row"><div class="r-main"><span style="font-weight:600">On this phone</span><span class="muted small">${S.meals.length} meal${S.meals.length === 1 ? '' : 's'} · ${S.categories.length} categories · ${Object.keys(S.plan).length} planned nights · ${S.staples.items.length} staples · ${S.wish.items.length} wish list &amp; inventory items</span></div></div>
     </div>
   </section>`;
 }
@@ -766,7 +773,7 @@ function onWifi() {
 }
 
 function backupText() {
-  return JSON.stringify({ app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories, plan: S.plan, staples: S.staples } }, null, 2);
+  return JSON.stringify({ app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories, plan: S.plan, staples: S.staples, wish: S.wish } }, null, 2);
 }
 
 function dropboxRows() {
@@ -843,7 +850,8 @@ async function applyBackup(payload, sourceLabel) {
   S.categories = data.categories.length ? data.categories : S.categories;
   if (data.plan && typeof data.plan === 'object') S.plan = data.plan;
   if (data.staples && Array.isArray(data.staples.sections) && Array.isArray(data.staples.items)) S.staples = data.staples;
-  await Promise.all([save('meals'), save('categories'), save('plan'), save('staples')]);
+  if (data.wish && Array.isArray(data.wish.cats) && Array.isArray(data.wish.items)) S.wish = data.wish;
+  await Promise.all([save('meals'), save('categories'), save('plan'), save('staples'), save('wish')]);
   toast('Backup restored');
   route();
   return true;
@@ -857,6 +865,7 @@ document.addEventListener('click', async (e) => {
   const id = el.dataset.id;
 
   if (act === 'close-sheet') { closeSheet(); return; }
+  if (act.startsWith('w-')) { await wishAction(act, el); return; }
   if (act === 'back') { goBack(el.dataset.fallback || '#/home'); return; }
   if (act === 'clear-search') { dinnersQuery = ''; $('#dq').value = ''; renderSearch(); $('#dq').focus(); return; }
   if (act === 'tab') { recipeTab = el.dataset.tab; route(); return; }

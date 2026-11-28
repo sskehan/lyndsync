@@ -30,3 +30,12 @@ SEED.staples = [
     ['Lunchbox', ['Bread', 'Wraps', 'Muesli bars', 'Crackers', 'Fruit cups', 'Yoghurt pouches', 'Chips']]
   ] }
 ];
+
+/* Starting Wish list & Inventory categories. Types are used to group and sort; fields are the details asked for. */
+SEED.wish = [
+  { name: 'BAGS', types: ['Crossbody bags', 'Shoulder bags', 'Tote bags', 'Backpack bags', 'Clutches / Pouches', 'Luggage/Travel Bags'], fields: ['Colour', 'Size', 'Brand', 'Material'] },
+  { name: 'PERFUME', types: [], fields: ['Colour', 'Size', 'Brand'] },
+  { name: 'SHOES', types: ['Sneakers', 'Loafers', 'Flats', 'Formal', 'Sandals/Slippers'], fields: ['Colour', 'Size', 'Brand'] },
+  { name: 'WATER BOTTLE / TUMBLER', types: [], fields: ['Colour', 'Size', 'Brand'] },
+  { name: 'OTHERS', types: [], fields: ['Colour', 'Size', 'Brand'] }
+];

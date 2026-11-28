@@ -1,5 +1,5 @@
 /* LyndSync service worker — keeps the app working offline. */
-const VERSION = '1.031';
+const VERSION = '1.04';
 const BUILD = 1; // bump to force a fresh download of every file
 const CACHE = 'lyndsync-' + VERSION + '-' + BUILD;
 const ASSETS = [
@@ -10,6 +10,7 @@ const ASSETS = [
   './js/db.js',
   './js/seed.js',
   './js/dropbox.js',
+  './js/wishes.js',
   './js/app.js',
   './fonts/dm-serif-display.woff2',
   './fonts/inter-400.woff2',
