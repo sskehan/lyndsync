@@ -1,8 +1,8 @@
 /* LyndSync — app logic */
-const VERSION = '1.04';
+const VERSION = '1.05';
 
 /* ---------- State ---------- */
-const S = { meals: [], categories: [], plan: {}, staples: null, wish: null, settings: {} };
+const S = { meals: [], categories: [], plan: {}, staples: null, wish: null, photos: {}, settings: {} };
 let navCount = 0;          // in-app navigations, for the back button
 let dinnersQuery = '';     // search text kept while moving around
 let recipeTab = 'ing';     // last tab used on a recipe
@@ -34,7 +34,8 @@ const ICON = {
 
 /* ---------- Data ---------- */
 async function load() {
-  const [meals, categories, settings, plan, staples, wish] = await Promise.all([DB.get('meals'), DB.get('categories'), DB.get('settings'), DB.get('plan'), DB.get('staples'), DB.get('wish')]);
+  const [meals, categories, settings, plan, staples, wish, photos] = await Promise.all([DB.get('meals'), DB.get('categories'), DB.get('settings'), DB.get('plan'), DB.get('staples'), DB.get('wish'), DB.get('photos')]);
+  S.photos = cleanPhotos(photos);
   if (wish && Array.isArray(wish.cats) && Array.isArray(wish.items)) S.wish = wish;
   else { S.wish = seedWish(); await DB.set('wish', S.wish); }
   if (staples && Array.isArray(staples.sections) && Array.isArray(staples.items)) S.staples = staples;
@@ -52,7 +53,7 @@ async function load() {
 
 async function save(key) {
   await DB.set(key, S[key]);
-  if (key === 'meals' || key === 'categories' || key === 'plan' || key === 'staples' || key === 'wish') {
+  if (key === 'meals' || key === 'categories' || key === 'plan' || key === 'staples' || key === 'wish' || key === 'photos') {
     S.settings.lastChange = Date.now();
     await DB.set('settings', S.settings);
     scheduleAutoBackup();
@@ -166,6 +167,7 @@ function route() {
     if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
   });
   closeSheet();
+  Photo.close(null);
   afterRender(a, b);
 }
 
@@ -233,23 +235,10 @@ function viewHome() {
   </section>`;
 }
 
-function viewSoon(which) {
-  const info = {
-    wishes: ['Wish list & inventory', 'v1.04', 'rose', ['Categories like Bags, Perfume, Shoes and Tumblers', 'Group and sort by type, with colour, size and more', 'Tick a wish off and it moves to Inventory']]
-  }[which];
-  return `<section class="screen">
-    <div class="head-left"><span class="eyebrow ${info[2]}">Coming in ${info[1]}</span><h1 class="title">${esc(info[0])}</h1></div>
-    <div class="card" style="padding:18px 20px;display:flex;flex-direction:column;gap:12px">
-      ${info[3].map((t) => `<p>• ${esc(t)}</p>`).join('')}
-    </div>
-    <a class="btn gold" href="#/dinners">Go to Dinner ideas</a>
-  </section>`;
-}
-
 function mealRow(m) {
   const sub = [catNames(m.cats).slice(0, 2).join(' · '), m.time ? m.time + ' min' : '', (!lines(m.ingredients).length && !lines(m.method).length) ? 'Name only' : '']
     .filter(Boolean).join(' · ');
-  return `<a class="row" href="#/meal/${m.id}"><div class="r-main"><span class="r-name">${esc(m.name)}</span>${sub ? `<span class="r-sub">${esc(sub)}</span>` : ''}</div>${m.fav ? '<span class="star" aria-label="Family favourite">★</span>' : ''}${ICON.chev}</a>`;
+  return `<a class="row" href="#/meal/${m.id}">${thumb(m.photo)}<div class="r-main"><span class="r-name">${esc(m.name)}</span>${sub ? `<span class="r-sub">${esc(sub)}</span>` : ''}</div>${m.fav ? '<span class="star" aria-label="Family favourite">★</span>' : ''}${ICON.chev}</a>`;
 }
 
 function mealList(meals, emptyText) {
@@ -344,6 +333,7 @@ function viewMeal(id) {
     <div class="topbar"><button type="button" class="icon-btn" data-act="back" data-fallback="#/dinners" aria-label="Back">${ICON.back}</button><span class="spacer"></span>
       <button type="button" class="icon-btn ${m.fav ? 'on' : ''}" data-act="toggle-fav" data-id="${m.id}" aria-pressed="${m.fav ? 'true' : 'false'}" aria-label="Family favourite" style="font-size:19px">★</button>
       <a class="icon-btn" href="#/meal/${m.id}/edit" aria-label="Edit meal">${ICON.edit}</a></div>
+    ${photoHero(m.photo, m.name)}
     <div class="head-left"><span class="eyebrow gold">${m.fav ? '★ Family favourite' : 'Dinner idea'}</span><h1 class="title">${esc(m.name)}</h1></div>
     ${(m.cats || []).length || meta ? `<div class="meta">${catNames(m.cats).map((n) => `<span class="tag gold">${esc(n)}</span>`).join('')}${meta}</div>` : ''}
     <div class="hero-actions" style="margin-top:0"><button type="button" class="btn sm" data-act="plan-meal" data-id="${m.id}">${ICON.cal}Add to planner</button>${ing.length ? `<button type="button" class="btn sm" data-act="need-from-meal" data-id="${m.id}" style="border-color:var(--sage-line);color:var(--sage)">${ICON.plus}Items we need</button>` : ''}</div>
@@ -363,6 +353,8 @@ function viewMealEdit(id, preset) {
   if (!editDraft || editDraft.key !== key) {
     const base = existing || { name: '', fav: preset === 'fav', cats: preset && preset !== 'fav' && catById(preset) ? [preset] : [], time: '', serves: '', ingredients: '', method: '', notes: '' };
     editDraft = { key, ...JSON.parse(JSON.stringify(base)) };
+    editDraft.photoData = photoSrc(editDraft.photo);
+    editDraft.photoChanged = false;
   }
   const d = editDraft;
   const catBlocks = SEED.groups.map((g) => {
@@ -377,6 +369,7 @@ function viewMealEdit(id, preset) {
     <form class="form" id="meal-form" onsubmit="return false">
       <label class="field"><span>Meal name</span><input id="f-name" maxlength="80" value="${esc(d.name)}" placeholder="e.g. Chicken Adobo" autocomplete="off"></label>
       <div class="err" id="f-err" hidden>Please enter a meal name.</div>
+      ${photoField(d, 'meal')}
       <label class="switch"><span>★ Family favourite</span><input type="checkbox" id="f-fav" ${d.fav ? 'checked' : ''}></label>
       <div class="field"><span class="field-label">Categories</span>${catBlocks}
         <div class="chips"><button type="button" class="chip add" data-act="new-cat-inline">${ICON.plus.replace('<svg', '<svg width="16" height="16" style="fill:none;stroke:currentColor;stroke-width:2.2"')}New category</button></div></div>
@@ -420,9 +413,54 @@ function viewSettings() {
     <div class="list">
       ${installPrompt ? `<div class="set-row"><div class="r-main"><span style="font-weight:600">Install LyndSync</span><span class="muted small">Adds it to the home screen</span></div><button type="button" class="btn gold sm" data-act="install">Install</button></div>` : ''}
       <div class="set-row"><div class="r-main"><span style="font-weight:600">Check for updates</span><span class="muted small">Looks for a newer version</span></div><button type="button" class="btn sm" data-act="check-update">Check</button></div>
-      <div class="set-row"><div class="r-main"><span style="font-weight:600">On this phone</span><span class="muted small">${S.meals.length} meal${S.meals.length === 1 ? '' : 's'} · ${S.categories.length} categories · ${Object.keys(S.plan).length} planned nights · ${S.staples.items.length} staples · ${S.wish.items.length} wish list &amp; inventory items</span></div></div>
+      <div class="set-row"><div class="r-main"><span style="font-weight:600">On this phone</span><span class="muted small">${S.meals.length} meal${S.meals.length === 1 ? '' : 's'} · ${S.categories.length} categories · ${Object.keys(S.plan).length} planned nights · ${S.staples.items.length} staples · ${S.wish.items.length} wish list &amp; inventory items · ${Object.keys(S.photos).length} photos (${photoKB()} KB)</span></div></div>
     </div>
   </section>`;
+}
+
+/* ---------- Photos ---------- */
+function cleanPhotos(obj) {
+  const out = {};
+  if (obj && typeof obj === 'object') Object.keys(obj).forEach((k) => { const v = obj[k]; if (typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) out[k] = v; });
+  return out;
+}
+const photoSrc = (id) => (id && S.photos[id]) || null;
+function photoKB() { return Math.round(Object.values(S.photos).reduce((n, v) => n + v.length * 0.75, 0) / 1024); }
+function thumb(id) { const src = photoSrc(id); return src ? `<img class="thumb" src="${esc(src)}" alt="" loading="lazy">` : ''; }
+function photoHero(id, name) { const src = photoSrc(id); return src ? `<button type="button" class="photo-hero" data-act="ph-view" data-id="${esc(id)}" aria-label="View photo of ${esc(name)}"><img src="${esc(src)}" alt="Photo of ${esc(name)}"></button>` : ''; }
+function photoField(d, target) {
+  if (d.photoData) {
+    return `<div class="field"><span class="field-label">Photo</span><div class="photo-edit"><img src="${esc(d.photoData)}" alt="Selected photo">
+      <div class="pe-actions"><button type="button" class="btn sm" data-act="ph-edit" data-target="${target}">Rotate / crop</button><button type="button" class="btn sm" data-act="ph-gallery" data-target="${target}">Change</button><button type="button" class="btn sm danger" data-act="ph-remove" data-target="${target}">Remove</button></div></div></div>`;
+  }
+  return `<div class="field"><span class="field-label">Photo <span style="font-weight:500">(optional)</span></span><div class="photo-add">
+    <button type="button" class="btn sm" data-act="ph-camera" data-target="${target}">Take photo</button><button type="button" class="btn sm" data-act="ph-gallery" data-target="${target}">Choose from gallery</button></div></div>`;
+}
+async function commitPhoto(d) {
+  if (!d.photoChanged) return d.photo || null;
+  await dropPhoto(d.photo, true);
+  let id = null;
+  if (d.photoData) { id = 'p' + uid(); S.photos[id] = d.photoData; }
+  await save('photos');
+  return id;
+}
+async function dropPhoto(id, noSave) {
+  if (!id || !S.photos[id]) return;
+  delete S.photos[id];
+  if (!noSave) await save('photos');
+}
+async function photoAction(act, el) {
+  if (act === 'ph-view') { const src = photoSrc(el.dataset.id); if (src) Photo.view(src); return; }
+  const isWish = el.dataset.target === 'wish';
+  const draft = isWish ? readWishForm() : readForm();
+  if (act === 'ph-remove') { draft.photoData = null; draft.photoChanged = true; route(); return; }
+  let src;
+  if (act === 'ph-edit') src = draft.photoData;
+  else { src = await Photo.pick(act === 'ph-camera'); if (!src) return; }
+  const out = await Photo.edit(src);
+  if (!out) return;
+  draft.photoData = out; draft.photoChanged = true;
+  route();
 }
 
 /* ---------- Meal planner ---------- */
@@ -773,7 +811,7 @@ function onWifi() {
 }
 
 function backupText() {
-  return JSON.stringify({ app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories, plan: S.plan, staples: S.staples, wish: S.wish } }, null, 2);
+  return JSON.stringify({ app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories, plan: S.plan, staples: S.staples, wish: S.wish, photos: S.photos } }, null, 2);
 }
 
 function dropboxRows() {
@@ -851,7 +889,8 @@ async function applyBackup(payload, sourceLabel) {
   if (data.plan && typeof data.plan === 'object') S.plan = data.plan;
   if (data.staples && Array.isArray(data.staples.sections) && Array.isArray(data.staples.items)) S.staples = data.staples;
   if (data.wish && Array.isArray(data.wish.cats) && Array.isArray(data.wish.items)) S.wish = data.wish;
-  await Promise.all([save('meals'), save('categories'), save('plan'), save('staples'), save('wish')]);
+  if (data.photos && typeof data.photos === 'object') S.photos = cleanPhotos(data.photos);
+  await Promise.all([save('meals'), save('categories'), save('plan'), save('staples'), save('wish'), save('photos')]);
   toast('Backup restored');
   route();
   return true;
@@ -866,6 +905,7 @@ document.addEventListener('click', async (e) => {
 
   if (act === 'close-sheet') { closeSheet(); return; }
   if (act.startsWith('w-')) { await wishAction(act, el); return; }
+  if (act.startsWith('ph-')) { await photoAction(act, el); return; }
   if (act === 'back') { goBack(el.dataset.fallback || '#/home'); return; }
   if (act === 'clear-search') { dinnersQuery = ''; $('#dq').value = ''; renderSearch(); $('#dq').focus(); return; }
   if (act === 'tab') { recipeTab = el.dataset.tab; route(); return; }
@@ -937,7 +977,7 @@ document.addEventListener('click', async (e) => {
     const name = d.name.trim();
     if (!name) { $('#f-err').hidden = false; $('#f-name').focus(); return; }
     const num = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : null; };
-    const data = { name, fav: d.fav, cats: d.cats, time: num(d.time), serves: num(d.serves), ingredients: d.ingredients.trim(), method: d.method.trim(), notes: d.notes.trim(), updated: Date.now() };
+    const data = { name, fav: d.fav, cats: d.cats, time: num(d.time), serves: num(d.serves), ingredients: d.ingredients.trim(), method: d.method.trim(), notes: d.notes.trim(), photo: await commitPhoto(d), updated: Date.now() };
     let mealId;
     if (d.key === 'new') {
       mealId = 'm' + uid();
@@ -960,6 +1000,7 @@ document.addEventListener('click', async (e) => {
     const ok = await confirmSheet('Delete ' + m.name + '?', 'This removes the meal and its recipe from LyndSync.');
     if (!ok) return;
     S.meals = S.meals.filter((x) => x.id !== m.id);
+    await dropPhoto(m.photo);
     Object.keys(S.plan).forEach((k) => { if (S.plan[k].mealId === m.id) { delete S.plan[k].mealId; if (!S.plan[k].note) delete S.plan[k]; } });
     await Promise.all([save('meals'), save('plan')]);
     editDraft = null;

@@ -52,7 +52,7 @@ function wishChips(it, showType) {
 
 function wishRow(it, showType) {
   const tick = it.list === 'wish' ? `<button type="button" class="tick" data-act="w-tick" data-id="${it.id}" aria-label="I got ${esc(it.name)}"></button>` : `<span class="src-dot ${it.fromWish ? 'wish' : ''}" title="${it.fromWish ? 'From wish list' : 'Added'}"></span>`;
-  return `<div class="w-row">${tick}<a class="w-main" href="#/wishes/item/${it.id}"><span class="w-top"><span class="w-name">${esc(it.name)}</span>${it.top && it.list === 'wish' ? '<span class="w-top-tag">♥ Top</span>' : ''}</span><span class="w-chips">${wishChips(it, showType)}</span></a></div>`;
+  return `<div class="w-row">${tick}${thumb(it.photo)}<a class="w-main" href="#/wishes/item/${it.id}"><span class="w-top"><span class="w-name">${esc(it.name)}</span>${it.top && it.list === 'wish' ? '<span class="w-top-tag">♥ Top</span>' : ''}</span><span class="w-chips">${wishChips(it, showType)}</span></a></div>`;
 }
 
 function sortItems(items) {
@@ -128,6 +128,7 @@ function viewWishItem(id) {
     <div class="topbar"><button type="button" class="icon-btn" data-act="back" data-fallback="${it.list === 'wish' ? '#/wishes' : '#/wishes/inv'}" aria-label="Back">${ICON.back}</button>
       <span class="w-crumb">${esc(c ? c.name : '')}${t ? ' › ' + esc(t.name) : ''}</span>
       <a class="icon-btn" href="#/wishes/item/${it.id}/edit" aria-label="Edit item">${ICON.edit}</a></div>
+    ${photoHero(it.photo, it.name)}
     <div class="head-left"><h1 class="title">${esc(it.name)}</h1>${badge}</div>
     ${grid ? `<div class="cells">${grid}</div>` : ''}
     ${safeLink ? `<a class="btn block" href="${esc(safeLink)}" target="_blank" rel="noopener">Open link / where to buy</a>` : ''}
@@ -148,6 +149,8 @@ function viewWishEdit(id, list, catId) {
       : { list: list === 'inv' ? 'inv' : 'wish', cat: firstCat, type: '', name: '', details: {}, price: '', link: '', notes: '', top: false, acquired: { how: '', by: '', date: todayISO() } };
     if (!base.acquired) base.acquired = { how: '', by: '', date: '' };
     wDraft = { key, ...base };
+    wDraft.photoData = photoSrc(wDraft.photo);
+    wDraft.photoChanged = false;
   }
   const d = wDraft;
   const c = wCat(d.cat);
@@ -171,6 +174,7 @@ function viewWishEdit(id, list, catId) {
       <div class="seg two-tabs" role="radiogroup" aria-label="Which list"><button type="button" role="radio" aria-checked="${!isInv}" aria-selected="${!isInv}" data-act="w-f-list" data-list="wish">Wish list</button><button type="button" role="radio" aria-checked="${isInv}" aria-selected="${isInv}" data-act="w-f-list" data-list="inv">Inventory</button></div>
       <label class="field"><span>Item name</span><input id="wf-name" maxlength="80" value="${esc(d.name)}" placeholder="e.g. Quilted crossbody" autocomplete="off"></label>
       <div class="err" id="wf-err" hidden>Please enter a name.</div>
+      ${photoField(d, 'wish')}
       <div class="field"><span class="field-label">Category</span><div class="chips">${catChips}</div></div>
       ${typeBlock}
       ${fields}
@@ -297,7 +301,7 @@ async function wishAction(act, el) {
     const c = wCat(d.cat);
     const details = {};
     (c ? c.fields : []).forEach((f) => { if (d.details[f]) details[f] = d.details[f]; });
-    const data = { list: d.list, cat: d.cat, type: wType(c, d.type) ? d.type : '', name, details, price: d.price, link: d.link, notes: d.notes.trim(), top: d.list === 'wish' && !!d.top, acquired: d.list === 'inv' ? d.acquired : (d.acquired || null), updated: Date.now() };
+    const data = { list: d.list, cat: d.cat, type: wType(c, d.type) ? d.type : '', name, details, price: d.price, link: d.link, notes: d.notes.trim(), top: d.list === 'wish' && !!d.top, acquired: d.list === 'inv' ? d.acquired : (d.acquired || null), photo: await commitPhoto(d), updated: Date.now() };
     let itemId;
     if (d.key === 'new') {
       itemId = 'x' + uid();
@@ -324,6 +328,7 @@ async function wishAction(act, el) {
     if (!ok) return;
     const back = it.list === 'inv' ? '#/wishes/inv' : '#/wishes';
     S.wish.items = S.wish.items.filter((x) => x.id !== it.id);
+    await dropPhoto(it.photo);
     await save('wish'); wDraft = null; toast('Item deleted');
     location.replace(back); return;
   }
