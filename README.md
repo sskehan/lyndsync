@@ -10,7 +10,7 @@ Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her 
 |---|---|
 | 1.00 | App shell (Dark B theme), Home, Dinner Ideas, categories, recipes, Settings with backup file save/restore |
 | 1.01 | Dropbox backup: auto on Wi-Fi, latest + 30 daily copies, restore |
-| 1.02 | Meal Planner *(planned)* |
+| 1.02 | Meal Planner (Mon–Sun, pick/swap/notes, share by SMS or Messenger, plan from a recipe, Home "Tonight" card); dark in-app logo |
 | 1.03 | Items We Need *(planned)* |
 | 1.04 | Wish List & Inventory *(planned)* |
 | 1.05 | Import Lyndsey's list *(planned)* |

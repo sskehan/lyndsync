@@ -1,5 +1,5 @@
 /* LyndSync service worker — keeps the app working offline. */
-const VERSION = '1.01';
+const VERSION = '1.02';
 const CACHE = 'lyndsync-' + VERSION;
 const ASSETS = [
   './',
