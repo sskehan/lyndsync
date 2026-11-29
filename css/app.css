@@ -310,3 +310,17 @@ body.photo-open .nav { display: none; }
 .pv img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
 .pv-close { position: absolute; top: 14px; right: 14px; width: 46px; height: 46px; border-radius: 23px; border: none; background: rgba(255,255,255,.14); color: #fff; font-size: 18px; }
 .row .thumb { width: 44px; height: 44px; }
+
+/* Import shared list (v1.06) */
+.imp-list { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; }
+.imp-row { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.imp-check { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600; }
+.imp-check input { appearance: none; -webkit-appearance: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--dash); flex: none; display: grid; place-content: center; margin: 0; }
+.imp-check input:checked { background: var(--sage); border-color: var(--sage); }
+.imp-check input:checked::after { content: ''; width: 6px; height: 11px; border: solid #12201A; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) translate(-1px, -1px); }
+.imp-check input:not(:checked) + .imp-name { color: var(--faint); }
+.imp-tag { font-size: 12px; font-weight: 700; }
+.imp-tag.match { color: var(--sage); margin-left: 36px; }
+.imp-tag.new { color: var(--gold); flex: none; }
+.imp-new { display: flex; align-items: center; gap: 8px; margin-left: 36px; }
+.imp-sub { flex: 1; min-width: 0; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 8px; font-size: 14px; }
