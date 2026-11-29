@@ -16,6 +16,7 @@ Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her 
 | 1.04 | Wish List & Inventory (categories with types & details, tick off → Inventory, manual Inventory items, needs-a-type sorting, Categories & types manager); larger Home logo |
 | 1.05 | Photos on meals and wish/inventory items (camera or gallery, rotate, crop, zoom, compressed to ~1000 px JPEG), full check of every screen and link |
 | 1.051 | Brand shown first then Colour on wish/inventory items; reorder details; Edit/Delete buttons on item page; edit hint on Items we need |
+| 1.06 | Share a list from Google Keep (or any app) to LyndSync, or paste a list — matches staples, adds new items |
 
 ## Folder layout
 ```
