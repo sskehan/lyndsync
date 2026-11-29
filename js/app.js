@@ -1,5 +1,5 @@
 /* LyndSync — app logic */
-const VERSION = '1.051';
+const VERSION = '1.06';
 
 /* ---------- State ---------- */
 const S = { meals: [], categories: [], plan: {}, staples: null, wish: null, photos: {}, settings: {} };
@@ -687,7 +687,8 @@ function viewNeed() {
     <div class="chips scroll">${chips}</div>
     ${banner}
     ${blocks || '<div class="empty"><span class="e-title">Nothing needed here</span><span class="muted small">Turn off "Needed only" to see everything.</span></div>'}
-    <p class="muted small" style="text-align:center;margin:0">Tap an item's name to edit, move or delete it.</p>
+    <button type="button" class="btn block" data-act="need-paste" style="border-color:var(--sage-line);color:var(--sage)">${ICON.upload}Paste a list (e.g. from Google Keep)</button>
+    <p class="muted small" style="text-align:center;margin:0">Tap an item's name to edit, move or delete it. Tip: in Google Keep, open your list → ⋮ → Send → LyndSync.</p>
     <a class="link-btn" href="#/need/manage" style="align-self:center">Manage sections &amp; subcategories</a>
   </section>`;
 }
@@ -806,6 +807,86 @@ function needShareSheet(full) {
   shareSheet(full ? 'Send full staples list' : 'Send shopping list', needShareText(full));
   const box = $('.sheet .share-preview');
   box.insertAdjacentHTML('beforebegin', `<div class="chips"><button type="button" class="chip sage-chip ${full ? '' : 'on'}" data-act="need-share-mode" data-full="0">Only items needed</button><button type="button" class="chip sage-chip ${full ? 'on' : ''}" data-act="need-share-mode" data-full="1">Full list</button></div>`);
+}
+
+/* ---------- Import a shared / pasted list (v1.06) ---------- */
+const TICKED_RE = /^\s*(?:☑|✅|✔|✓|\[[xX✓]\])\s*/;
+const BULLET_RE = /^\s*(?:☐|⬜|□|▢|\[\s?\]|[-*•·◦▪]|\d+[.)])\s*/;
+function normName(n) { return String(n).toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/(es|s)$/, ''); }
+function matchStaple(name) {
+  const n = normName(name);
+  if (!n) return null;
+  let hit = S.staples.items.find((i) => normName(i.name) === n);
+  if (!hit && n.length >= 4) hit = S.staples.items.find((i) => { const m = normName(i.name); return m.length >= 4 && (m.startsWith(n + ' ') || n.startsWith(m + ' ')); });
+  return hit || null;
+}
+function parseSharedList(text, title) {
+  const out = [];
+  const seen = new Set();
+  const ttl = (title || '').trim().toLowerCase();
+  String(text || '').split(/\r?\n|,(?=\s*[^\d])/).forEach((raw, idx) => {
+    let line = raw.trim();
+    if (!line) return;
+    if (/^https?:\/\//i.test(line)) return;
+    const ticked = TICKED_RE.test(line);
+    line = line.replace(TICKED_RE, '').replace(BULLET_RE, '').trim();
+    if (!line) return;
+    const low = line.toLowerCase();
+    if (ttl && low === ttl) return;
+    if (idx === 0 && /^(shopping|grocery|groceries)( list)?:?$/i.test(line)) return;
+    if (/^(checked items|ticked items|\d+ (checked|ticked) items?)$/i.test(line)) return;
+    const pi = parseIngredient(line);
+    const key = pi.name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ name: pi.name, qty: pi.qty, ticked, match: matchStaple(pi.name) });
+  });
+  return out;
+}
+function allSubOptions(selected) {
+  return S.staples.sections.map((sec) => sec.subs.map((b) => `<option value="${sec.id}|${b.id}" ${selected === sec.id + '|' + b.id ? 'selected' : ''}>${esc(sec.name)} › ${esc(b.name)}</option>`).join('')).join('');
+}
+function defaultSub() {
+  if (S.settings.lastImportSub) {
+    const [sid, bid] = S.settings.lastImportSub.split('|');
+    const sec = secById(sid);
+    if (sec && sec.subs.some((b) => b.id === bid)) return S.settings.lastImportSub;
+  }
+  const food = S.staples.sections.find((x) => /food/i.test(x.name)) || S.staples.sections[0];
+  if (!food || !food.subs.length) return '';
+  const pantry = food.subs.find((b) => /pantry/i.test(b.name)) || food.subs[0];
+  return food.id + '|' + pantry.id;
+}
+function importSheet(items, source) {
+  if (!S.staples.sections.length) { toast('Add a section in Items we need first'); return; }
+  if (!items.length) { toast('No items found in that list'); return; }
+  const def = defaultSub();
+  const rows = items.map((it, i) => {
+    const status = it.match
+      ? `<span class="imp-tag match">${it.match.need ? 'Already needed' : 'Matches'}: ${esc(it.match.name)} · ${esc(subName(it.match))}</span>`
+      : `<select class="imp-sub" data-i="${i}" aria-label="Where to file ${esc(it.name)}">${allSubOptions(def)}</select>`;
+    return `<div class="imp-row"><label class="imp-check"><input type="checkbox" class="imp-pick" data-i="${i}" ${it.ticked ? '' : 'checked'}><span class="imp-name">${esc(it.name)}${it.qty ? ` <span class="muted small">(${esc(it.qty)})</span>` : ''}${it.ticked ? ' <span class="muted small">— ticked in your list</span>' : ''}</span></label>${it.match ? status : `<div class="imp-new"><span class="imp-tag new">New item →</span>${status}</div>`}</div>`;
+  }).join('');
+  const nMatch = items.filter((x) => x.match).length;
+  openSheet(`<h2>Add to Items we need</h2>
+    <p class="muted small">${esc(source)}: ${items.length} item${items.length === 1 ? '' : 's'} — ${nMatch} match your staples, ${items.length - nMatch} new. Untick anything you don't want.</p>
+    <div class="imp-list">${rows}</div>
+    <div class="actions"><button type="button" class="btn" data-act="close-sheet">Cancel</button><button type="button" class="btn sage" data-act="need-import-add">Add to list</button></div>`);
+  importSheet.items = items;
+}
+function pasteSheet() {
+  openSheet(`<h2>Paste a list</h2>
+    <p class="muted small">Paste a shopping list — one item per line. Ticked items (☑) are left off by default.</p>
+    <label class="field"><span>List</span><textarea id="paste-text" placeholder="Milk&#10;2 x bread&#10;Dishwasher tablets" style="min-height:180px"></textarea></label>
+    <div class="actions"><button type="button" class="btn" data-act="close-sheet">Cancel</button><button type="button" class="btn sage" data-act="need-paste-next">Next</button></div>`);
+}
+function takeSharedList() {
+  const sp = new URLSearchParams(location.search);
+  if (!sp.has('text') && !sp.has('title') && !sp.has('url')) return null;
+  const title = sp.get('title') || '';
+  const text = sp.get('text') || '';
+  history.replaceState(null, '', location.pathname + '#/need');
+  return { title, text: text || title };
 }
 
 /* ---------- Dropbox backup ---------- */
@@ -1071,6 +1152,31 @@ document.addEventListener('click', async (e) => {
     toast('Planned for ' + dayLabel(el.dataset.day));
     return;
   }
+  if (act === 'need-paste') { pasteSheet(); return; }
+  if (act === 'need-paste-next') { const t = $('#paste-text').value; if (!t.trim()) { toast('Paste a list first'); return; } importSheet(parseSharedList(t, ''), 'Pasted list'); return; }
+  if (act === 'need-import-add') {
+    let marked = 0; let added = 0; let lastSub = '';
+    $$('.imp-pick').forEach((cb) => {
+      if (!cb.checked) return;
+      const it = importSheet.items[+cb.dataset.i];
+      const ex = it.match && itemById(it.match.id);
+      if (ex) { if (!ex.need) marked++; ex.need = true; if (!ex.qty && it.qty) ex.qty = it.qty; return; }
+      const sel = $(`.imp-sub[data-i="${cb.dataset.i}"]`);
+      const [sec, sub] = (sel ? sel.value : defaultSub()).split('|');
+      if (!sec || !sub) return;
+      lastSub = sec + '|' + sub;
+      const dup = findItemByName(it.name);
+      if (dup) { dup.need = true; marked++; return; }
+      S.staples.items.push({ id: 'i' + uid(), name: it.name, section: sec, sub, need: true, qty: it.qty, note: '' });
+      added++;
+    });
+    if (lastSub) S.settings.lastImportSub = lastSub;
+    await save('staples');
+    closeSheet();
+    toast(marked + added ? `${marked} marked as needed, ${added} new item${added === 1 ? '' : 's'} added` : 'Nothing was added');
+    if (location.hash !== '#/need') location.hash = '#/need'; else refresh();
+    return;
+  }
   if (act === 'need-sec') { needSection = id; refresh(); return; }
   if (act === 'need-only') { needOnly = !needOnly; refresh(); return; }
   if (act === 'need-toggle') { const it = itemById(id); if (!it) return; it.need = !it.need; await save('staples'); refresh(); return; }
@@ -1287,7 +1393,9 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#sheet-
 async function start() {
   await load();
   const result = await Dropbox.init();
+  const shared = takeSharedList();
   route();
+  if (shared) { importSheet(parseSharedList(shared.text, shared.title), 'Shared list'); return; }
   if (result === 'connected') {
     toast('Dropbox connected');
     let files = [];
