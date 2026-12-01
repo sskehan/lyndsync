@@ -1,5 +1,5 @@
 /* LyndSync — app logic */
-const VERSION = '1.06';
+const VERSION = '1.07';
 
 /* ---------- State ---------- */
 const S = { meals: [], categories: [], plan: {}, staples: null, wish: null, photos: {}, settings: {} };
@@ -62,6 +62,7 @@ async function load() {
 
 async function save(key) {
   await DB.set(key, S[key]);
+  Sync.push(key).catch(() => {});   // v1.07: share the change (not awaited, so it never waits on a slow connection)
   if (key === 'meals' || key === 'categories' || key === 'plan' || key === 'staples' || key === 'wish' || key === 'photos') {
     S.settings.lastChange = Date.now();
     await DB.set('settings', S.settings);
@@ -99,7 +100,7 @@ function openSheet(html) {
   const first = $('.sheet input, .sheet select, .sheet textarea', root);
   if (first) setTimeout(() => first.focus(), 50);
 }
-function closeSheet() { $('#sheet-root').innerHTML = ''; }
+function closeSheet() { $('#sheet-root').innerHTML = ''; if (Sync.takePending()) setTimeout(refresh, 0); }
 
 function confirmSheet(title, body, okLabel = 'Delete', danger = true) {
   return new Promise((resolve) => {
@@ -140,6 +141,9 @@ function refresh() {
   window.scrollTo(0, y);
 }
 
+// Change screen without adding a Back step (the hashchange that follows counts it back up)
+function replaceHash(h) { if (location.hash === h) return; navCount--; location.replace(h); }
+
 function goBack(fallback) {
   if (navCount > 0) history.back();
   else location.hash = fallback;
@@ -147,6 +151,7 @@ function goBack(fallback) {
 
 /* ---------- Router ---------- */
 function route() {
+  Sync.takePending();
   const hash = location.hash.replace(/^#/, '') || '/home';
   const parts = hash.split('/').filter(Boolean);
   const [a, b, c] = parts;
@@ -167,6 +172,7 @@ function route() {
   else if (a === 'meal' && c === 'edit') { html = viewMealEdit(b); nav = false; }
   else if (a === 'meal') { html = viewMeal(b); tab = 'dinners'; }
   else if (a === 'settings') { html = viewSettings(); tab = 'home'; }
+  else if (a === 'signin') { html = viewSignIn(); nav = false; }
   else { html = viewHome(); tab = 'home'; }
   $('#app').innerHTML = html;
   document.body.classList.toggle('hide-nav', !nav);
@@ -232,8 +238,9 @@ function viewHome() {
       <div class="hero-actions"><span class="btn gold sm">${meal || (e && e.note) ? 'View the week' : 'Plan tonight'}</span>${meal ? `<span class="btn sm" data-act="open-meal" data-id="${meal.id}">Open recipe</span>` : ''}</div></a>`;
   }
   return `<section class="screen">
-    <div class="head home-head"><div class="head-left"><span class="eyebrow">${esc(today)}</span><h1 class="title lg">${greeting()},<br>Lyndsey</h1></div>
+    <div class="head home-head"><div class="head-left"><span class="eyebrow">${esc(today)}</span><h1 class="title lg">${greeting()},<br>${esc(homeName())}</h1></div>
       <a href="#/settings" aria-label="Settings"><img class="logo-sm" src="icons/logo-dark-256.png" alt=""></a></div>
+    ${syncCard()}
     ${hero}
     <div class="tiles">
       <a class="tile gold" href="#/dinners">${ICON.fork.replace('<svg', '<svg')}<div><div class="t-name">Dinners</div><div class="t-sub">${total} idea${total === 1 ? '' : 's'}</div></div></a>
@@ -412,11 +419,13 @@ function viewSettings() {
   return `<section class="screen">
     <div class="topbar"><button type="button" class="icon-btn" data-act="back" data-fallback="#/home" aria-label="Back">${ICON.back}</button><span class="spacer"></span></div>
     <div style="display:flex;align-items:center;gap:16px"><img class="logo-big" src="icons/logo-dark-256.png" alt="LyndSync logo"><div class="head-left"><h1 class="title md">LyndSync</h1><span class="muted small">Version ${VERSION}</span></div></div>
+    <h2 class="section-label">Sync</h2>
+    <div class="list">${syncRows()}</div>
     <h2 class="section-label">Backup</h2>
     <div class="list">
       ${dropboxRows()}
       <div class="set-row"><div class="r-main"><span style="font-weight:600">Save a backup file to the phone</span><span class="muted small">Last saved: ${esc(lastExport)}</span></div><button type="button" class="btn sm" data-act="export">${ICON.download}Save</button></div>
-      <div class="set-row"><div class="r-main"><span style="font-weight:600">Restore from a backup file</span><span class="muted small">Replaces what's on this phone</span></div><label class="btn sm" style="cursor:pointer">${ICON.upload}Restore<input type="file" id="import-file" accept=".json,application/json" hidden></label></div>
+      <div class="set-row"><div class="r-main"><span style="font-weight:600">Restore from a backup file</span><span class="muted small">${Sync.state() === 'ready' ? 'Replaces the shared lists for everyone' : "Replaces what's on this phone"}</span></div><label class="btn sm" style="cursor:pointer">${ICON.upload}Restore<input type="file" id="import-file" accept=".json,application/json" hidden></label></div>
     </div>
     <h2 class="section-label">App</h2>
     <div class="list">
@@ -425,6 +434,89 @@ function viewSettings() {
       <div class="set-row"><div class="r-main"><span style="font-weight:600">On this phone</span><span class="muted small">${S.meals.length} meal${S.meals.length === 1 ? '' : 's'} · ${S.categories.length} categories · ${Object.keys(S.plan).length} planned nights · ${S.staples.items.length} staples · ${S.wish.items.length} wish list &amp; inventory items · ${Object.keys(S.photos).length} photos (${photoKB()} KB)</span></div></div>
     </div>
   </section>`;
+}
+
+/* ---------- Sync (v1.07) ---------- */
+function homeName() { const me = Sync.me(); return me && me.key !== 'other' ? me.name : 'Lyndsey'; }
+function syncCard() {
+  const st = Sync.state(); const me = Sync.me();
+  if (st === 'waiting') {
+    return me && me.key === 'lyndsey'
+      ? `<a class="hero" href="#/settings"><span class="eyebrow sage">Sync</span><span class="big">Share your lists</span><span class="small muted">One tap in Settings shares LyndSync with Shaun's phone and the kitchen assistant.</span></a>`
+      : `<div class="hero"><span class="eyebrow sage">Sync</span><span class="big">Waiting for Lyndsey</span><span class="small muted">Once Lyndsey signs in on her phone and shares her lists, they appear here.</span></div>`;
+  }
+  if (st === 'signed-out' && S.settings.syncSkip) return `<a class="row" href="#/signin"><div class="r-main"><span class="r-name">Turn on sync</span><span class="r-sub">Sign in to share LyndSync between phones</span></div>${ICON.chev}</a>`;
+  if (st === 'error') return `<a class="row" href="#/settings"><div class="r-main"><span class="r-name">Sync problem</span><span class="r-sub">${esc(Sync.error())}</span></div>${ICON.chev}</a>`;
+  return '';
+}
+function syncRows() {
+  const st = Sync.state(); const me = Sync.me();
+  const row = (t, sub, btn) => `<div class="set-row"><div class="r-main"><span style="font-weight:600">${t}</span><span class="muted small">${sub}</span></div>${btn || ''}</div>`;
+  if (st === 'off') return row('Sync', esc(Sync.error() || 'Starting…'));
+  if (st === 'signed-out') return row('Sync is off', 'Sign in to share LyndSync with the family and the kitchen assistant', '<a class="btn gold sm" href="#/signin">Sign in</a>');
+  if (st === 'checking') return row('Sync', 'Connecting…');
+  if (st === 'error') return row('Sync problem', esc(Sync.error()), '<button type="button" class="btn sm" data-act="sync-retry">Retry</button>')
+    + row('Sign out', esc(Sync.email()), '<button type="button" class="btn sm danger" data-act="sync-signout">Sign out</button>');
+  const who = row('Signed in', `${esc(me ? me.name : '')} · ${esc(Sync.email())}`);
+  const acct = row('Change password', 'Emails you a link to choose a new password', '<button type="button" class="btn sm" data-act="sync-reset">Send link</button>')
+    + row('Sign out', 'LyndSync stays on this phone', '<button type="button" class="btn sm danger" data-act="sync-signout">Sign out</button>');
+  if (st === 'waiting') {
+    const c = Sync.localSummary();
+    return who + row('Share this phone\'s lists', `Nothing is shared yet. Do this on Lyndsey's phone: it shares ${c.meals} meals, ${c.staples} staples, ${c.wish} wish list &amp; inventory items and ${c.plan} planned nights.`, '<button type="button" class="btn gold sm" data-act="sync-share">Share</button>') + acct;
+  }
+  return who + row('Synced', 'Changes appear on every phone and the kitchen assistant within seconds. Photos stay on the phone that took them.') + acct;
+}
+function viewSignIn() {
+  return `<section class="screen">
+    <div style="display:flex;align-items:center;gap:16px;margin-top:24px"><img class="logo-big" src="icons/logo-dark-256.png" alt="LyndSync logo"><div class="head-left"><h1 class="title md">Sign in</h1><span class="muted small">Shares LyndSync between phones and the kitchen assistant</span></div></div>
+    <div class="list" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+      <label class="field"><span>Email</span><input id="si-email" type="email" autocomplete="username" inputmode="email" value="${esc(S.settings.lastEmail || '')}"></label>
+      <label class="field"><span>Password</span><input id="si-pw" type="password" autocomplete="current-password"></label>
+      <p id="si-msg" class="small" style="margin:0" hidden></p>
+      <button type="button" class="btn gold block" data-act="sync-signin">Sign in</button>
+      <button type="button" class="link-btn" data-act="sync-forgot" style="align-self:center">Forgot password?</button>
+    </div>
+    <button type="button" class="link-btn" data-act="sync-skip" style="align-self:center">Use on this phone only for now</button>
+  </section>`;
+}
+function signInMsg(text, bad) { const m = $('#si-msg'); if (!m) { toast(text); return; } m.hidden = false; m.textContent = text; m.style.color = bad ? 'var(--danger)' : 'var(--sage)'; }
+async function syncAction(act) {
+  if (act === 'sync-signin') {
+    const email = ($('#si-email') || {}).value || ''; const pw = ($('#si-pw') || {}).value || '';
+    if (!email.trim() || !pw) { signInMsg('Enter your email and password', true); return; }
+    signInMsg('Signing in…');
+    try {
+      await Sync.signIn(email, pw);
+      S.settings.lastEmail = email.trim(); S.settings.syncSkip = false; await DB.set('settings', S.settings);
+      replaceHash('#/home'); toast('Signed in');
+    } catch (e) { signInMsg(e.message, true); }
+    return;
+  }
+  if (act === 'sync-forgot') {
+    const email = ($('#si-email') || {}).value || '';
+    if (!email.trim()) { signInMsg('Type your email above first, then tap Forgot password', true); return; }
+    try { await Sync.resetPassword(email); signInMsg('Check your email for a link to choose a new password.'); } catch (e) { signInMsg(e.message, true); }
+    return;
+  }
+  if (act === 'sync-skip') { S.settings.syncSkip = true; await DB.set('settings', S.settings); replaceHash('#/home'); return; }
+  if (act === 'sync-reset') {
+    try { await Sync.resetPassword(Sync.email()); toast('Reset link sent to ' + Sync.email()); } catch (e) { toast(e.message); }
+    return;
+  }
+  if (act === 'sync-signout') {
+    const ok = await confirmSheet('Sign out?', 'LyndSync stays on this phone, but changes stop syncing until you sign in again.', 'Sign out', true);
+    if (!ok) return;
+    await Sync.signOut(); toast('Signed out'); refresh(); return;
+  }
+  if (act === 'sync-retry') { location.reload(); return; }
+  if (act === 'sync-share') {
+    const c = Sync.localSummary();
+    const ok = await confirmSheet('Share this phone\'s LyndSync?', `This shares ${c.meals} meals, ${c.staples} staples, ${c.wish} wish list & inventory items and ${c.plan} planned nights with Shaun's phone and the kitchen assistant. Photos stay on this phone. Only do this on Lyndsey's phone.`, 'Share', false);
+    if (!ok) return;
+    toast('Sharing…');
+    try { await Sync.shareThisPhone(); toast('Shared. Sync is on.'); } catch (e) { toast(e.message); }
+    refresh(); return;
+  }
 }
 
 /* ---------- Photos ---------- */
@@ -674,7 +766,9 @@ function viewNeed() {
     if (needOnly) items = items.filter((i) => i.need);
     if (needOnly && !items.length) return '';
     const rows = items.map((i) => {
-      const sub = [i.qty, i.note].filter(Boolean).join(' · ');
+      const me = Sync.me();
+      const who = i.need && i.needBy && (!me || i.needBy !== me.name) ? 'added by ' + i.needBy : '';
+      const sub = [i.qty, i.note, who].filter(Boolean).join(' · ');
       return `<div class="row need-row ${i.need ? 'is-need' : ''}"><button type="button" class="r-main as-btn" data-act="need-edit" data-id="${i.id}"><span class="r-name">${esc(i.name)}</span>${sub ? `<span class="r-sub">${esc(sub)}</span>` : ''}</button>
         <button type="button" class="pill ${i.need ? 'need' : ''}" data-act="need-toggle" data-id="${i.id}" aria-pressed="${i.need}" aria-label="${esc(i.name)}: ${i.need ? 'needed' : 'have'}">${i.need ? 'Need' : 'Have'}</button></div>`;
     }).join('');
@@ -973,7 +1067,7 @@ async function applyBackup(payload, sourceLabel) {
   const data = payload && payload.app === 'LyndSync' && payload.data;
   if (!data || !Array.isArray(data.meals) || !Array.isArray(data.categories)) { toast('That is not a LyndSync backup'); return false; }
   const when = payload.exported ? new Date(payload.exported).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : 'unknown date';
-  const ok = await confirmSheet('Restore this backup?', `${sourceLabel} from ${when} has ${data.meals.length} meals. It will replace the ${S.meals.length} meals on this phone.`, 'Restore', false);
+  const ok = await confirmSheet('Restore this backup?', `${sourceLabel} from ${when} has ${data.meals.length} meals. It will replace the ${S.meals.length} meals ${Sync.state() === 'ready' ? 'for everyone who shares LyndSync' : 'on this phone'}.`, 'Restore', false);
   if (!ok) return false;
   S.meals = data.meals;
   S.categories = data.categories.length ? data.categories : S.categories;
@@ -995,6 +1089,7 @@ document.addEventListener('click', async (e) => {
   const id = el.dataset.id;
 
   if (act === 'close-sheet') { closeSheet(); return; }
+  if (act.startsWith('sync-')) { await syncAction(act); return; }
   if (act.startsWith('w-')) { await wishAction(act, el); return; }
   if (act.startsWith('ph-')) { await photoAction(act, el); return; }
   if (act === 'back') { goBack(el.dataset.fallback || '#/home'); return; }
@@ -1392,6 +1487,18 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#sheet-
 /* ---------- Start ---------- */
 async function start() {
   await load();
+  Sync.init({
+    onChange: () => {
+      S.settings.lastChange = Date.now(); DB.set('settings', S.settings); scheduleAutoBackup();
+      if (Sync.busy()) Sync.want(); else refresh();
+    },
+    onState: () => {
+      const h = location.hash;
+      if (/^#\/(home|settings)?$/.test(h) || h === '') { if (Sync.busy()) Sync.want(); else refresh(); }
+    }
+  });
+  await Sync.whenAuthKnown(4000);
+  if (Sync.state() === 'signed-out' && !S.settings.syncSkip && !location.hash.startsWith('#/signin')) replaceHash('#/signin');
   const result = await Dropbox.init();
   const shared = takeSharedList();
   route();

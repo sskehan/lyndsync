@@ -3,7 +3,13 @@
 Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her wish list & inventory.
 
 - Works offline on Android once installed (installable web app hosted on GitHub Pages).
-- Data is stored on the phone (IndexedDB). Back up from **Settings → Save a backup file** or use Dropbox backup (Settings → Dropbox backup → Connect).
+- Data is stored on the phone (IndexedDB) and, from v1.07, shared through Firebase (project `lyndsync`) with Shaun's phone and the kitchen assistant. Photos stay on the phone that took them. Back up from **Settings → Save a backup file** or use Dropbox backup (Settings → Dropbox backup → Connect).
+
+## Sync setup (v1.07)
+1. Firebase › Firestore Database › **Rules**: paste `firestore.rules`, **Publish**.
+2. Upload this version to GitHub. On **Lyndsey's phone first**: open LyndSync, tap **Update**, sign in, then Settings › Sync › **Share**. This uploads her lists.
+3. Then on Shaun's phone: open `sskehan.github.io/lyndsync`, install, sign in. The shared lists appear.
+4. Forgot password: on the sign-in screen, type the email and tap **Forgot password?**. Signed in: Settings › Sync › Change password.
 
 ## Versions
 | Version | Contents |
@@ -17,12 +23,14 @@ Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her 
 | 1.05 | Photos on meals and wish/inventory items (camera or gallery, rotate, crop, zoom, compressed to ~1000 px JPEG), full check of every screen and link |
 | 1.051 | Brand shown first then Colour on wish/inventory items; reorder details; Edit/Delete buttons on item page; edit hint on Items we need |
 | 1.06 | Share a list from Google Keep (or any app) to LyndSync, or paste a list — matches staples, adds new items |
+| 1.07 | Sync through Firebase: sign in (with forgot/change password), share Lyndsey's lists once, live updates on every phone, "added by" on needed items, works offline and catches up; ready for the kitchen assistant |
 
 ## Folder layout
 ```
 index.html  manifest.webmanifest  sw.js  .nojekyll  README.md
 css/app.css
-js/app.js  js/db.js  js/seed.js  js/dropbox.js  js/wishes.js  js/photos.js
+js/app.js  js/db.js  js/seed.js  js/dropbox.js  js/wishes.js  js/photos.js  js/sync.js
+firestore.rules   (Firebase database rules — paste into the console, not used by the app)
 fonts/   (offline fonts)
 icons/   (app icons from the LyndSync logo)
 ```

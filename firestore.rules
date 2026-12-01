@@ -1,0 +1,39 @@
+rules_version = '2';
+// LyndSync (v1.07) database rules. Paste into Firebase › Firestore Database › Rules › Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Lyndsey and Shaun: full access to everything.
+    function adult() {
+      return request.auth != null && request.auth.token.email in [
+        'lyndsey_gpn@yahoo.com',
+        'shaun_skehan@hotmail.com'
+      ];
+    }
+
+    // The kitchen assistant (Home Assistant) has its own login with limited access.
+    function kitchen() {
+      return request.auth != null && request.auth.token.email == 'shaun_skehan+kitchen@hotmail.com';
+    }
+
+    match /{document=**} {
+      allow read, write: if adult();
+    }
+
+    // Kitchen: can read dinners, categories, the meal plan and the staples sections...
+    match /meals/{id}           { allow read: if kitchen(); }
+    match /categories/{id}      { allow read: if kitchen(); }
+    match /plan/{id}            { allow read: if kitchen(); }
+    match /staplesSections/{id} { allow read: if kitchen(); }
+
+    // ...and can add items to Items we need or mark them as needed, but never delete them.
+    // It has no access to the wish list & inventory.
+    match /staples/{id} {
+      allow read: if kitchen();
+      allow create, update: if kitchen()
+        && request.resource.data.keys().hasOnly(['id', 'name', 'section', 'sub', 'need', 'qty', 'note', '_o', 'needBy'])
+        && request.resource.data.name is string
+        && request.resource.data.need is bool;
+    }
+  }
+}
