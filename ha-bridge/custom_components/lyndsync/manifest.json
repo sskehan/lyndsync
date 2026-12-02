@@ -1,0 +1,11 @@
+{
+  "domain": "lyndsync",
+  "name": "LyndSync",
+  "after_dependencies": ["ai_task"],
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/sskehan/lyndsync",
+  "iot_class": "cloud_polling",
+  "requirements": [],
+  "version": "1.0.3"
+}

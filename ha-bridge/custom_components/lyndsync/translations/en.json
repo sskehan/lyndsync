@@ -1,0 +1,51 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to LyndSync",
+        "description": "Sign in with the kitchen login (not Lyndsey's or Shaun's). It can add to Items we need and tick items off, but cannot delete anything or see the wish list.",
+        "data": {
+          "email": "Kitchen login email",
+          "password": "Password",
+          "speaker_name": "Name shown in LyndSync for voice additions"
+        }
+      },
+      "reauth_confirm": {
+        "title": "LyndSync needs the kitchen password again",
+        "description": "Enter the current password for {email}.",
+        "data": { "password": "Password" }
+      }
+    },
+    "error": {
+      "invalid_auth": "That email or password is not right.",
+      "not_allowed": "Firebase refused this login. Check the LyndSync database rules are published and include this email.",
+      "cannot_connect": "Could not reach Firebase. Check the internet connection.",
+      "not_shared": "Signed in, but LyndSync has no lists yet. Lyndsey needs to share her lists from LyndSync 1.07 first."
+    },
+    "abort": {
+      "already_configured": "LyndSync is already set up.",
+      "reauth_successful": "Signed in again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "LyndSync options",
+        "data": {
+          "speaker_name": "Name shown in LyndSync for voice additions",
+          "ai_task_entity": "AI helper that sorts new items into categories (optional)"
+        }
+      }
+    }
+  },
+  "services": {
+    "add_items": {
+      "name": "Add items",
+      "description": "Marks items as needed on LyndSync's Items we need list. Existing staples are ticked; new items are added in the best category.",
+      "fields": {
+        "items": { "name": "Items", "description": "Item names, e.g. milk, Weet-Bix." },
+        "added_by": { "name": "Added by", "description": "Name shown in LyndSync, e.g. Emma. Defaults to the assistant's name." }
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+add_items:
+  fields:
+    items:
+      required: true
+      example: "milk, Weet-Bix"
+      selector:
+        text:
+          multiple: true
+    added_by:
+      required: false
+      example: "Emma"
+      selector:
+        text:
