@@ -11,6 +11,11 @@ Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her 
 3. Then on Shaun's phone: open `sskehan.github.io/lyndsync`, install, sign in. The shared lists appear.
 4. Forgot password: on the sign-in screen, type the email and tap **Forgot password?**. Signed in: Settings › Sync › Change password.
 
+## v1.08 notes
+- No Firebase rules change needed. The new shared `family` collection is covered by the existing Lyndsey/Shaun rule; the kitchen login can't read it.
+- Meals gain an optional `likes` field (read-only for the kitchen login). The Home Assistant bridge doesn't use meals, the plan or the family list, so it is unchanged (still v1.0.3).
+- Add the family in Settings › Family & dinner rotation. For week-on/week-off, pick any day they arrive.
+
 ## Versions
 | Version | Contents |
 |---|---|
@@ -24,12 +29,13 @@ Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her 
 | 1.051 | Brand shown first then Colour on wish/inventory items; reorder details; Edit/Delete buttons on item page; edit hint on Items we need |
 | 1.06 | Share a list from Google Keep (or any app) to LyndSync, or paste a list — matches staples, adds new items |
 | 1.07 | Sync through Firebase: sign in (with forgot/change password), share Lyndsey's lists once, live updates on every phone, "added by" on needed items, works offline and catches up; ready for the kitchen assistant |
+| 1.08 | Dinner history & rotation (from the planner: last had, times had, sort by "Not had lately" / "Most had", suggestions in the dinner picker, Fill empty nights, record a past night via Last week); Family & "Who likes it" (likes / doesn't like per person, who likes what lists, week-on/week-off at home, warnings when someone home doesn't like the planned dinner); Clear week keeps past nights as history |
 
 ## Folder layout
 ```
 index.html  manifest.webmanifest  sw.js  .nojekyll  README.md
 css/app.css
-js/app.js  js/db.js  js/seed.js  js/dropbox.js  js/wishes.js  js/photos.js  js/sync.js
+js/app.js  js/db.js  js/seed.js  js/dropbox.js  js/wishes.js  js/family.js  js/photos.js  js/sync.js
 firestore.rules   (Firebase database rules — paste into the console, not used by the app)
 fonts/   (offline fonts)
 icons/   (app icons from the LyndSync logo)

@@ -1,4 +1,4 @@
-/* LyndSync sync (v1.07) — shares everything except photos between the family's phones
+/* LyndSync sync (v1.07, family added v1.08) — shares everything except photos between the family's phones
    and the kitchen assistant through Firebase (project "lyndsync").
    The phone keeps its own copy (IndexedDB), so LyndSync still opens and works offline;
    Firebase also keeps an offline queue and sends changes when the phone is back online. */
@@ -31,8 +31,16 @@ const Sync = (() => {
     wish: [
       { coll: 'wishItems', docs: () => listDocs(S.wish.items) },
       { coll: 'wishCats', docs: () => listDocs(S.wish.cats) }
-    ]
+    ],
+    // v1.08: family members (for "Who likes it" and who's home) plus one "settings" document.
+    // Only Lyndsey and Shaun can read it; the kitchen login has no access.
+    family: [{ coll: 'family', docs: () => familyDocs() }]
   };
+  function familyDocs() {
+    const m = listDocs(S.family.members);
+    m.set('settings', clean({ repeatDays: S.family.cfg.repeatDays }));
+    return m;
+  }
   const KEYS = Object.keys(UNITS);
   const COLLS = KEYS.flatMap((k) => UNITS[k].map((u) => u.coll));
 
@@ -161,12 +169,20 @@ const Sync = (() => {
       await pushKey(key, false, true);
       return; // the next snapshot brings everything together
     }
+    // v1.08: the family list is new. The first phone with v1.08 shares its list; it is never left empty after that
+    // because the "settings" document stays.
+    if (key === 'family' && !remote.family.size) { await pushKey('family', false, true); return; }
     let next;
     if (key === 'meals') next = toList(remote.meals);
     else if (key === 'categories') next = toList(remote.categories);
     else if (key === 'plan') next = toMap(remote.plan);
     else if (key === 'staples') next = { sections: toList(remote.staplesSections), items: toList(remote.staples) };
     else if (key === 'wish') next = { cats: toList(remote.wishCats), items: toList(remote.wishItems) };
+    else if (key === 'family') {
+      const m = new Map(remote.family); const cfg = m.get('settings') || {}; m.delete('settings');
+      next = cleanFamily({ members: toList(m), cfg });
+      if (!next) return;
+    }
     if (key === 'categories' && !next.length) return; // never leave the app with no categories
     if (same(next, S[key])) return;
     S[key] = next;

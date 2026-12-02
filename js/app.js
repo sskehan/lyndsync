@@ -1,8 +1,8 @@
 /* LyndSync — app logic */
-const VERSION = '1.07';
+const VERSION = '1.08';
 
 /* ---------- State ---------- */
-const S = { meals: [], categories: [], plan: {}, staples: null, wish: null, photos: {}, settings: {} };
+const S = { meals: [], categories: [], plan: {}, staples: null, wish: null, photos: {}, settings: {}, family: null };
 let navCount = 0;          // in-app navigations, for the back button
 let dinnersQuery = '';     // search text kept while moving around
 let recipeTab = 'ing';     // last tab used on a recipe
@@ -34,7 +34,9 @@ const ICON = {
 
 /* ---------- Data ---------- */
 async function load() {
-  const [meals, categories, settings, plan, staples, wish, photos] = await Promise.all([DB.get('meals'), DB.get('categories'), DB.get('settings'), DB.get('plan'), DB.get('staples'), DB.get('wish'), DB.get('photos')]);
+  const [meals, categories, settings, plan, staples, wish, photos, family] = await Promise.all([DB.get('meals'), DB.get('categories'), DB.get('settings'), DB.get('plan'), DB.get('staples'), DB.get('wish'), DB.get('photos'), DB.get('family')]);
+  S.family = cleanFamily(family);   // v1.08: family list for "Who likes it" and who's home
+  if (!S.family) { S.family = seedFamily(); await DB.set('family', S.family); }
   S.photos = cleanPhotos(photos);
   if (wish && Array.isArray(wish.cats) && Array.isArray(wish.items)) S.wish = wish;
   else { S.wish = seedWish(); await DB.set('wish', S.wish); }
@@ -63,7 +65,7 @@ async function load() {
 async function save(key) {
   await DB.set(key, S[key]);
   Sync.push(key).catch(() => {});   // v1.07: share the change (not awaited, so it never waits on a slow connection)
-  if (key === 'meals' || key === 'categories' || key === 'plan' || key === 'staples' || key === 'wish' || key === 'photos') {
+  if (key === 'meals' || key === 'categories' || key === 'plan' || key === 'staples' || key === 'wish' || key === 'photos' || key === 'family') {
     S.settings.lastChange = Date.now();
     await DB.set('settings', S.settings);
     scheduleAutoBackup();
@@ -152,6 +154,7 @@ function goBack(fallback) {
 /* ---------- Router ---------- */
 function route() {
   Sync.takePending();
+  histReset();
   const hash = location.hash.replace(/^#/, '') || '/home';
   const parts = hash.split('/').filter(Boolean);
   const [a, b, c] = parts;
@@ -166,6 +169,7 @@ function route() {
   else if (a === 'wishes' && b === 'item' && parts[3] === 'edit') { html = viewWishEdit(c); nav = false; }
   else if (a === 'wishes' && b === 'item') { html = viewWishItem(c); tab = 'wishes'; }
   else if (a === 'wishes') { html = viewWish('wish'); tab = 'wishes'; }
+  else if (a === 'dinners' && b === 'likes') { html = viewLikes(c); tab = 'dinners'; }
   else if (a === 'dinners') { html = viewDinners(b, c); tab = 'dinners'; }
   else if (a === 'categories') { html = viewCategories(); tab = 'dinners'; }
   else if (a === 'meal' && b === 'new') { html = viewMealEdit(null, c); nav = false; }
@@ -186,7 +190,7 @@ function route() {
   afterRender(a, b);
 }
 
-function afterRender(a) {
+function afterRender(a, b) {
   window.scrollTo(0, 0);
   if (a === 'dinners') {
     const inp = $('#dq');
@@ -198,6 +202,9 @@ function afterRender(a) {
   if (a === 'settings') {
     const f = $('#import-file');
     if (f) f.addEventListener('change', importBackup);
+    famBindSettings();
+    const fam = $('#fam-section');
+    if (b === 'family' && fam) fam.scrollIntoView();
   }
 }
 
@@ -252,14 +259,14 @@ function viewHome() {
 }
 
 function mealRow(m) {
-  const sub = [catNames(m.cats).slice(0, 2).join(' · '), m.time ? m.time + ' min' : '', (!lines(m.ingredients).length && !lines(m.method).length) ? 'Name only' : '']
+  const sub = [catNames(m.cats).slice(0, 2).join(' · '), m.time ? m.time + ' min' : '', (!lines(m.ingredients).length && !lines(m.method).length) ? 'Name only' : '', lastHadShort(m)]
     .filter(Boolean).join(' · ');
   return `<a class="row" href="#/meal/${m.id}">${thumb(m.photo)}<div class="r-main"><span class="r-name">${esc(m.name)}</span>${sub ? `<span class="r-sub">${esc(sub)}</span>` : ''}</div>${m.fav ? '<span class="star" aria-label="Family favourite">★</span>' : ''}${ICON.chev}</a>`;
 }
 
-function mealList(meals, emptyText) {
+function mealList(meals, emptyText, sort) {
   if (!meals.length) return `<div class="empty"><span class="e-title">Nothing here yet</span><span class="muted small">${esc(emptyText)}</span></div>`;
-  return `<div class="list">${meals.slice().sort(byName).map(mealRow).join('')}</div>`;
+  return `<div class="list">${sortMeals(meals, sort || 'az').map(mealRow).join('')}</div>`;
 }
 
 function searchMeals(q) {
@@ -286,8 +293,10 @@ function dinnersBrowse() {
       ${tiles}
       <a class="cat-tile more" href="#/categories">See all categories</a>
     </div>
+    ${likesTiles()}
     <h2 class="section-label">All meals <span>${S.meals.length}</span></h2>
-    ${mealList(S.meals, 'Tap + to add your first dinner idea.')}`;
+    ${S.meals.length > 1 ? sortChips() : ''}
+    ${mealList(S.meals, 'Tap + to add your first dinner idea.', dinnersSort)}`;
 }
 
 function viewDinners(mode, id) {
@@ -352,6 +361,8 @@ function viewMeal(id) {
     ${photoHero(m.photo, m.name)}
     <div class="head-left"><span class="eyebrow gold">${m.fav ? '★ Family favourite' : 'Dinner idea'}</span><h1 class="title">${esc(m.name)}</h1></div>
     ${(m.cats || []).length || meta ? `<div class="meta">${catNames(m.cats).map((n) => `<span class="tag gold">${esc(n)}</span>`).join('')}${meta}</div>` : ''}
+    <span class="small muted history-line">${esc(historyLine(m))}</span>
+    ${likesBlock(m)}
     <div class="hero-actions" style="margin-top:0"><button type="button" class="btn sm" data-act="plan-meal" data-id="${m.id}">${ICON.cal}Add to planner</button>${ing.length ? `<button type="button" class="btn sm" data-act="need-from-meal" data-id="${m.id}" style="border-color:var(--sage-line);color:var(--sage)">${ICON.plus}Items we need</button>` : ''}</div>
     <div class="seg recipe-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${recipeTab === k}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     <div>${body}</div>
@@ -421,6 +432,8 @@ function viewSettings() {
     <div style="display:flex;align-items:center;gap:16px"><img class="logo-big" src="icons/logo-dark-256.png" alt="LyndSync logo"><div class="head-left"><h1 class="title md">LyndSync</h1><span class="muted small">Version ${VERSION}</span></div></div>
     <h2 class="section-label">Sync</h2>
     <div class="list">${syncRows()}</div>
+    <h2 class="section-label" id="fam-section">Family &amp; dinner rotation</h2>
+    <div class="list">${famSettingsRows()}</div>
     <h2 class="section-label">Backup</h2>
     <div class="list">
       ${dropboxRows()}
@@ -594,6 +607,7 @@ async function setPlan(k, patch) {
   if (!e.mealId) delete e.mealId;
   if (!e.note || !e.note.trim()) delete e.note;
   if (e.mealId || e.note) S.plan[k] = e; else delete S.plan[k];
+  histReset();
   await save('plan');
 }
 
@@ -617,20 +631,25 @@ function viewPlan() {
     card = `<a class="big" href="#/meal/${meal.id}">${esc(meal.name)}${meal.fav ? ' <span style="color:var(--gold)">★</span>' : ''}</a>
       ${sub ? `<span class="small muted">${esc(sub)}</span>` : ''}
       ${sel.note ? `<span class="plan-note">${esc(sel.note)}</span>` : ''}
+      ${planHomeLine(planDay, meal)}
       <div class="hero-actions"><a class="btn gold sm" href="#/meal/${meal.id}">Open recipe</a><button type="button" class="btn sm" data-act="plan-pick">Swap</button><button type="button" class="btn sm" data-act="plan-note">${sel.note ? 'Edit note' : 'Add note'}</button></div>`;
   } else if (sel) {
     card = `<span class="big">${esc(sel.note)}</span>
+      ${planHomeLine(planDay, null)}
       <div class="hero-actions"><button type="button" class="btn gold sm" data-act="plan-pick">Pick a dinner</button><button type="button" class="btn sm" data-act="plan-note">Edit note</button></div>`;
   } else {
     card = `<span class="big muted">Nothing planned</span>
+      ${planHomeLine(planDay, null)}
       <div class="hero-actions"><button type="button" class="btn gold sm" data-act="plan-pick">${ICON.plus}Pick a dinner</button><button type="button" class="btn sm" data-act="plan-note">Add a note</button></div>`;
   }
   const planned = days.filter((k) => planEntry(k)).length;
+  const canFill = S.meals.length && fillTargets(planWeek).length;
+  const canClear = days.some((k) => k >= today && planEntry(k));
   const rows = days.map((k, i) => {
     const e = planEntry(k);
     const m = e && e.mealId ? mealById(e.mealId) : null;
     const main = m ? esc(m.name) + (m.fav ? ' <span class="star">★</span>' : '') : e ? `<span class="muted">${esc(e.note)}</span>` : '<span style="color:var(--gold)">+ Pick a dinner</span>';
-    const sub = m && e.note ? `<span class="r-sub">${esc(e.note)}</span>` : '';
+    const sub = (m && e.note ? `<span class="r-sub">${esc(e.note)}</span>` : '') + planRowWarn(k, m);
     return `<button type="button" class="row plan-row ${k === planDay ? 'sel' : ''}" data-act="plan-select" data-day="${k}"><span class="pr-day ${k === today ? 'today' : ''}">${DAY_SHORT[i].toUpperCase()}<b>${fromKey(k).getDate()}</b></span><span class="r-main"><span class="r-name">${main}</span>${sub}</span></button>`;
   }).join('');
   return `<section class="screen">
@@ -643,8 +662,9 @@ function viewPlan() {
     <div class="hero"><div class="hero-top"><span class="eyebrow gold">${esc(dayLabel(planDay, true))}${planDay === today ? ' · Tonight' : ''}</span>${sel ? '<button type="button" class="clear-link" data-act="plan-clear">Clear</button>' : ''}</div>${card}</div>
     <h2 class="section-label">The week <span>${planned} of 7 planned</span></h2>
     <div class="list">${rows}</div>
+    ${canFill ? '<button type="button" class="btn gold block" data-act="fam-fill">Fill empty nights</button>' : ''}
     ${weekIngredients(days).length ? '<button type="button" class="btn block" data-act="need-from-week" style="border-color:var(--sage-line);color:var(--sage)">+ Add this week\'s ingredients to Items we need</button>' : ''}
-    ${planned ? '<button type="button" class="link-btn" data-act="plan-clear-week" style="align-self:center">Clear this week</button>' : ''}
+    ${canClear ? `<button type="button" class="link-btn" data-act="plan-clear-week" style="align-self:center">${isThisWeek ? 'Clear the rest of this week' : 'Clear this week'}</button>` : ''}
   </section>`;
 }
 
@@ -652,7 +672,8 @@ function pickList(q, k) {
   const t = (q || '').trim().toLowerCase();
   const cur = S.plan[k] && S.plan[k].mealId;
   const match = S.meals.filter((m) => !t || m.name.toLowerCase().includes(t) || catNames(m.cats).some((n) => n.toLowerCase().includes(t))).sort(byName);
-  const btn = (m) => `<button type="button" data-act="plan-set" data-id="${m.id}">${m.fav ? '<span style="color:var(--gold)">★</span> ' : ''}${esc(m.name)}${m.id === cur ? ' <span class="muted small">(current)</span>' : ''}</button>`;
+  const ago = (m) => { const t = lastHadShort(m); return t ? ` <span class="muted small">· ${esc(t)}</span>` : ''; };
+  const btn = (m) => `<button type="button" data-act="plan-set" data-id="${m.id}">${m.fav ? '<span style="color:var(--gold)">★</span> ' : ''}${esc(m.name)}${m.id === cur ? ' <span class="muted small">(current)</span>' : ago(m)}</button>`;
   const typed = (q || '').trim();
   const exact = typed && S.meals.some((m) => m.name.trim().toLowerCase() === typed.toLowerCase());
   const addNew = typed && !exact ? `<div class="menu new-meal-opts"><button type="button" data-act="plan-new-meal" data-name="${esc(typed)}"><span style="color:var(--gold)">+</span> Add "${esc(typed)}" to Dinner ideas and plan it</button><button type="button" data-act="plan-once" data-name="${esc(typed)}"><span class="muted">↳</span> Plan "${esc(typed)}" just this once <span class="muted small">(not saved)</span></button></div>` : '';
@@ -661,7 +682,7 @@ function pickList(q, k) {
   if (!match.length) return addNew;
   const favs = match.filter((m) => m.fav);
   const rest = match.filter((m) => !m.fav);
-  return hint + addNew + (favs.length ? `<div class="group-label">Family favourites</div><div class="menu">${favs.map(btn).join('')}</div>` : '')
+  return hint + addNew + (!typed ? pickSuggestions(k) : '') + (favs.length ? `<div class="group-label">Family favourites</div><div class="menu">${favs.map(btn).join('')}</div>` : '')
     + (rest.length ? `<div class="group-label">${favs.length ? 'All other meals' : 'All meals'}</div><div class="menu">${rest.map(btn).join('')}</div>` : '');
 }
 
@@ -722,7 +743,8 @@ function planMealSheet(mealId, step) {
     return `<button type="button" data-act="plan-meal-set" data-id="${m.id}" data-day="${k}">${esc(dayLabel(k))}${cur ? ` <span class="muted small">— ${esc(cur)}</span>` : ''}</button>`;
   }).join('');
   openSheet(`<h2>Plan ${esc(m.name)}</h2>
-    <div class="chips"><button type="button" class="chip ${!step ? 'on' : ''}" data-act="plan-meal" data-id="${m.id}" data-step="0">This week</button><button type="button" class="chip ${step ? 'on' : ''}" data-act="plan-meal" data-id="${m.id}" data-step="1">Next week</button></div>
+    <div class="chips"><button type="button" class="chip ${step === -1 ? 'on' : ''}" data-act="plan-meal" data-id="${m.id}" data-step="-1">Last week</button><button type="button" class="chip ${!step ? 'on' : ''}" data-act="plan-meal" data-id="${m.id}" data-step="0">This week</button><button type="button" class="chip ${step === 1 ? 'on' : ''}" data-act="plan-meal" data-id="${m.id}" data-step="1">Next week</button></div>
+    <p class="muted small" style="margin:0">Pick a past night to record that you had it.</p>
     <div class="menu">${rows}</div>
     <button type="button" class="btn block" data-act="close-sheet">Cancel</button>`);
 }
@@ -996,7 +1018,7 @@ function onWifi() {
 }
 
 function backupText() {
-  return JSON.stringify({ app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories, plan: S.plan, staples: S.staples, wish: S.wish, photos: S.photos } }, null, 2);
+  return JSON.stringify({ app: 'LyndSync', version: VERSION, exported: new Date().toISOString(), data: { meals: S.meals, categories: S.categories, plan: S.plan, staples: S.staples, wish: S.wish, photos: S.photos, family: S.family } }, null, 2);
 }
 
 function dropboxRows() {
@@ -1075,7 +1097,9 @@ async function applyBackup(payload, sourceLabel) {
   if (data.staples && Array.isArray(data.staples.sections) && Array.isArray(data.staples.items)) S.staples = data.staples;
   if (data.wish && Array.isArray(data.wish.cats) && Array.isArray(data.wish.items)) S.wish = data.wish;
   if (data.photos && typeof data.photos === 'object') S.photos = cleanPhotos(data.photos);
-  await Promise.all([save('meals'), save('categories'), save('plan'), save('staples'), save('wish'), save('photos')]);
+  const fam = cleanFamily(data.family);   // backups from before v1.08 have no family list: keep the current one
+  if (fam) S.family = fam;
+  await Promise.all([save('meals'), save('categories'), save('plan'), save('staples'), save('wish'), save('photos'), save('family')]);
   toast('Backup restored');
   route();
   return true;
@@ -1091,6 +1115,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'close-sheet') { closeSheet(); return; }
   if (act.startsWith('sync-')) { await syncAction(act); return; }
   if (act.startsWith('w-')) { await wishAction(act, el); return; }
+  if (act.startsWith('fam-')) { await famAction(act, el); return; }
   if (act.startsWith('ph-')) { await photoAction(act, el); return; }
   if (act === 'back') { goBack(el.dataset.fallback || '#/home'); return; }
   if (act === 'clear-search') { dinnersQuery = ''; $('#dq').value = ''; renderSearch(); $('#dq').focus(); return; }
@@ -1223,9 +1248,13 @@ document.addEventListener('click', async (e) => {
   if (act === 'plan-note-save') { await setPlan(planDay, { note: $('#pn-text').value.trim() }); route(); return; }
   if (act === 'plan-clear') { await setPlan(planDay, { mealId: null, note: '' }); toast('Night cleared'); route(); return; }
   if (act === 'plan-clear-week') {
-    const ok = await confirmSheet('Clear ' + weekName(planWeek).toLowerCase() + '?', 'All dinners and notes for ' + weekLabel(planWeek) + ' will be removed. Your meals stay in Dinner ideas.', 'Clear week');
+    const today = dkey(new Date());
+    const keys = [0, 1, 2, 3, 4, 5, 6].map((i) => dkey(addDays(planWeek, i))).filter((k) => k >= today);
+    const past = keys.length < 7;
+    const ok = await confirmSheet(past ? 'Clear the rest of this week?' : 'Clear ' + weekName(planWeek).toLowerCase() + '?', `Dinners and notes from ${dayLabel(keys[0])} to ${dayLabel(keys[keys.length - 1])} will be removed.${past ? ' Past nights are kept as dinner history.' : ''} Your meals stay in Dinner ideas.`, 'Clear');
     if (!ok) return;
-    [0, 1, 2, 3, 4, 5, 6].forEach((i) => { delete S.plan[dkey(addDays(planWeek, i))]; });
+    keys.forEach((k) => { delete S.plan[k]; });
+    histReset();
     await save('plan'); toast('Week cleared'); route(); return;
   }
   if (act === 'plan-share') {
@@ -1244,7 +1273,8 @@ document.addEventListener('click', async (e) => {
   if (act === 'plan-meal-set') {
     await setPlan(el.dataset.day, { mealId: id });
     closeSheet();
-    toast('Planned for ' + dayLabel(el.dataset.day));
+    toast((el.dataset.day < dkey(new Date()) ? 'Recorded for ' : 'Planned for ') + dayLabel(el.dataset.day));
+    refresh();   // v1.08: update "Last had" on the recipe page
     return;
   }
   if (act === 'need-paste') { pasteSheet(); return; }

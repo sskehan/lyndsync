@@ -324,3 +324,20 @@ body.photo-open .nav { display: none; }
 .imp-tag.new { color: var(--gold); flex: none; }
 .imp-new { display: flex; align-items: center; gap: 8px; margin-left: 36px; }
 .imp-sub { flex: 1; min-width: 0; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 8px; font-size: 14px; }
+
+/* v1.08: dinner history, who likes it, family */
+.history-line { margin-top: -6px; }
+.likes { display: flex; flex-direction: column; gap: 8px; }
+.likes .hint { font-size: 12px; color: var(--faint); }
+.chip.like-no { background: var(--rose-bg); border-color: var(--rose-line); color: var(--rose); }
+.like-warn { color: var(--rose); }
+.r-sub.like-warn { color: var(--rose); }
+.sort-chips { margin-bottom: 4px; }
+.sort-chips .chip { min-height: 34px; font-size: 13px; }
+.set-row.fam-row { width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--line2); color: var(--text); font: inherit; cursor: pointer; }
+.set-row.fam-row:last-child { border-bottom: none; }
+.mini-select { min-height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--card2); color: var(--text); font: inherit; font-size: 14px; padding: 0 10px; }
+.fill-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
+.fill-row .imp-check { flex: 1; }
+.set-row.fam-row svg.chev { width: 18px; height: 18px; stroke: var(--faint); fill: none; stroke-width: 2; stroke-linecap: round; flex: none; }
+.set-row.fam-row .r-main { min-width: 0; }

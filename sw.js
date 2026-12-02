@@ -1,5 +1,5 @@
 /* LyndSync service worker — keeps the app working offline. */
-const VERSION = '1.07';
+const VERSION = '1.08';
 const BUILD = 1; // bump to force a fresh download of every file
 const CACHE = 'lyndsync-' + VERSION + '-' + BUILD;
 const FB_CACHE = 'lyndsync-firebase-10.12.2';
@@ -12,6 +12,7 @@ const ASSETS = [
   './js/seed.js',
   './js/dropbox.js',
   './js/wishes.js',
+  './js/family.js',
   './js/photos.js',
   './js/sync.js',
   './js/app.js',
