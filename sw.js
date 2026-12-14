@@ -1,5 +1,5 @@
 /* LyndSync service worker — keeps the app working offline. */
-const VERSION = '1.08';
+const VERSION = '1.09';
 const BUILD = 1; // bump to force a fresh download of every file
 const CACHE = 'lyndsync-' + VERSION + '-' + BUILD;
 const FB_CACHE = 'lyndsync-firebase-10.12.2';

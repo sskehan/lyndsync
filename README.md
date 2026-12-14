@@ -11,6 +11,9 @@ Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her 
 3. Then on Shaun's phone: open `sskehan.github.io/lyndsync`, install, sign in. The shared lists appear.
 4. Forgot password: on the sign-in screen, type the email and tap **Forgot password?**. Signed in: Settings › Sync › Change password.
 
+## v1.09 notes
+- Plan nights gain an optional `extra` list of meal ids. The main dinner stays in `mealId`, so v1.08 phones and the kitchen login still see the main dinner. No Firebase rules or bridge change.
+
 ## v1.08 notes
 - No Firebase rules change needed. The new shared `family` collection is covered by the existing Lyndsey/Shaun rule; the kitchen login can't read it.
 - Meals gain an optional `likes` field (read-only for the kitchen login). The Home Assistant bridge doesn't use meals, the plan or the family list, so it is unchanged (still v1.0.3).
@@ -30,6 +33,7 @@ Lyndsey's app for dinner ideas, the weekly meal planner, items we need, and her 
 | 1.06 | Share a list from Google Keep (or any app) to LyndSync, or paste a list — matches staples, adds new items |
 | 1.07 | Sync through Firebase: sign in (with forgot/change password), share Lyndsey's lists once, live updates on every phone, "added by" on needed items, works offline and catches up; ready for the kitchen assistant |
 | 1.08 | Dinner history & rotation (from the planner: last had, times had, sort by "Not had lately" / "Most had", suggestions in the dinner picker, Fill empty nights, record a past night via Last week); Family & "Who likes it" (likes / doesn't like per person, who likes what lists, week-on/week-off at home, warnings when someone home doesn't like the planned dinner); Clear week keeps past nights as history |
+| 1.09 | More than one dish a night: the main dinner plus up to 4 more (sides, salads, a second main) — add, remove or make main on the planner; shown on Home, the week list and shared plans; ingredients and dinner history include every dish; Add to planner from a recipe asks to add as another dish or replace |
 
 ## Folder layout
 ```
