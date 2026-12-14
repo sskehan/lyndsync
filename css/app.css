@@ -341,3 +341,9 @@ body.photo-open .nav { display: none; }
 .fill-row .imp-check { flex: 1; }
 .set-row.fam-row svg.chev { width: 18px; height: 18px; stroke: var(--faint); fill: none; stroke-width: 2; stroke-linecap: round; flex: none; }
 .set-row.fam-row .r-main { min-width: 0; }
+
+/* v1.09: more than one dish a night */
+.dish-list { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.dish { display: flex; align-items: center; gap: 8px; background: var(--card2); border-radius: 10px; padding: 6px 6px 6px 12px; }
+.dish-name { flex: 1; min-width: 0; font-weight: 600; color: var(--text); text-decoration: none; }
+.dish-btn { border: none; background: none; color: var(--muted); font-size: 13px; font-weight: 700; padding: 8px 8px; min-height: 36px; }
