@@ -1,5 +1,5 @@
 /* LyndSync — app logic */
-const VERSION = '1.08';
+const VERSION = '1.09';
 
 /* ---------- State ---------- */
 const S = { meals: [], categories: [], plan: {}, staples: null, wish: null, photos: {}, settings: {}, family: null };
@@ -236,7 +236,8 @@ function viewHome() {
       const cls = (k === tk ? 'today ' : '') + (en ? (en.mealId ? 'meal' : 'note') : '');
       return `<span class="mini ${cls}"><b>${'MTWTFSS'[i]}</b><i></i></span>`;
     }).join('');
-    const tonight = meal ? `<span class="big">${esc(meal.name)}</span>${e.note ? `<span class="small muted">${esc(e.note)}</span>` : ''}`
+    const more = meal ? extraDishes(e).map((x) => x.name) : [];
+    const tonight = meal ? `<span class="big">${esc(meal.name)}</span>${more.length ? `<span class="small" style="color:var(--gold)">+ ${esc(more.join(', '))}</span>` : ''}${e.note ? `<span class="small muted">${esc(e.note)}</span>` : ''}`
       : e && e.note ? `<span class="big">${esc(e.note)}</span>` : '<span class="big">Nothing planned yet</span>';
     hero = `<a class="hero" href="#/plan" data-act="plan-today"><span class="eyebrow gold">Tonight · ${esc(new Date().toLocaleDateString('en-AU', { weekday: 'long' }))}</span>
       ${tonight}
@@ -591,6 +592,11 @@ function planEntry(k) {
   const ok = (e.mealId && mealById(e.mealId)) || (e.note && e.note.trim());
   return ok ? e : null;
 }
+// v1.09: a night can have extra dishes as well as its main dinner: { mealId, extra: [mealId, …], note }
+const MAX_EXTRA = 4;
+function dishIds(e) { if (!e || !e.mealId) return []; return [e.mealId].concat((e.extra || []).filter((id) => id !== e.mealId && mealById(id))); }
+function dishes(e) { return dishIds(e).map(mealById).filter(Boolean); }
+const extraDishes = (e) => dishes(e).slice(1);
 function dayLabel(k, long) { return fromKey(k).toLocaleDateString('en-AU', long ? { weekday: 'long', day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric', month: 'short' }); }
 function weekLabel(ws) {
   const we = addDays(ws, 6);
@@ -606,6 +612,8 @@ async function setPlan(k, patch) {
   const e = Object.assign({}, S.plan[k] || {}, patch);
   if (!e.mealId) delete e.mealId;
   if (!e.note || !e.note.trim()) delete e.note;
+  if (e.mealId && Array.isArray(e.extra)) e.extra = Array.from(new Set(e.extra.filter((id) => id && id !== e.mealId))).slice(0, MAX_EXTRA);
+  if (!e.mealId || !Array.isArray(e.extra) || !e.extra.length) delete e.extra;
   if (e.mealId || e.note) S.plan[k] = e; else delete S.plan[k];
   histReset();
   await save('plan');
@@ -625,21 +633,23 @@ function viewPlan() {
   }).join('');
   const sel = planEntry(planDay);
   const meal = sel && sel.mealId ? mealById(sel.mealId) : null;
+  const extras = meal ? extraDishes(sel) : [];
   let card;
   if (meal) {
     const sub = [catNames(meal.cats).slice(0, 2).join(' · '), meal.time ? meal.time + ' min' : ''].filter(Boolean).join(' · ');
     card = `<a class="big" href="#/meal/${meal.id}">${esc(meal.name)}${meal.fav ? ' <span style="color:var(--gold)">★</span>' : ''}</a>
       ${sub ? `<span class="small muted">${esc(sub)}</span>` : ''}
+      ${extras.length ? `<div class="dish-list"><span class="field-label">Also</span>${extras.map((x) => `<div class="dish"><a class="dish-name" href="#/meal/${x.id}">${esc(x.name)}${x.fav ? ' <span style="color:var(--gold)">★</span>' : ''}</a><button type="button" class="dish-btn" data-act="plan-dish-main" data-id="${x.id}">Make main</button><button type="button" class="dish-btn" data-act="plan-dish-remove" data-id="${x.id}" aria-label="Remove ${esc(x.name)}">✕</button></div>`).join('')}</div>` : ''}
       ${sel.note ? `<span class="plan-note">${esc(sel.note)}</span>` : ''}
-      ${planHomeLine(planDay, meal)}
-      <div class="hero-actions"><a class="btn gold sm" href="#/meal/${meal.id}">Open recipe</a><button type="button" class="btn sm" data-act="plan-pick">Swap</button><button type="button" class="btn sm" data-act="plan-note">${sel.note ? 'Edit note' : 'Add note'}</button></div>`;
+      ${planHomeLine(planDay, dishes(sel))}
+      <div class="hero-actions"><a class="btn gold sm" href="#/meal/${meal.id}">Open recipe</a><button type="button" class="btn sm" data-act="plan-pick">Swap</button>${extras.length < MAX_EXTRA ? `<button type="button" class="btn sm" data-act="plan-add-dish">${ICON.plus}Another dish</button>` : ''}<button type="button" class="btn sm" data-act="plan-note">${sel.note ? 'Edit note' : 'Add note'}</button></div>`;
   } else if (sel) {
     card = `<span class="big">${esc(sel.note)}</span>
-      ${planHomeLine(planDay, null)}
+      ${planHomeLine(planDay, [])}
       <div class="hero-actions"><button type="button" class="btn gold sm" data-act="plan-pick">Pick a dinner</button><button type="button" class="btn sm" data-act="plan-note">Edit note</button></div>`;
   } else {
     card = `<span class="big muted">Nothing planned</span>
-      ${planHomeLine(planDay, null)}
+      ${planHomeLine(planDay, [])}
       <div class="hero-actions"><button type="button" class="btn gold sm" data-act="plan-pick">${ICON.plus}Pick a dinner</button><button type="button" class="btn sm" data-act="plan-note">Add a note</button></div>`;
   }
   const planned = days.filter((k) => planEntry(k)).length;
@@ -649,7 +659,8 @@ function viewPlan() {
     const e = planEntry(k);
     const m = e && e.mealId ? mealById(e.mealId) : null;
     const main = m ? esc(m.name) + (m.fav ? ' <span class="star">★</span>' : '') : e ? `<span class="muted">${esc(e.note)}</span>` : '<span style="color:var(--gold)">+ Pick a dinner</span>';
-    const sub = (m && e.note ? `<span class="r-sub">${esc(e.note)}</span>` : '') + planRowWarn(k, m);
+    const more = m ? extraDishes(e).map((x) => x.name) : [];
+    const sub = (more.length ? `<span class="r-sub" style="color:var(--gold)">+ ${esc(more.join(', '))}</span>` : '') + (m && e.note ? `<span class="r-sub">${esc(e.note)}</span>` : '') + planRowWarn(k, m ? dishes(e) : []);
     return `<button type="button" class="row plan-row ${k === planDay ? 'sel' : ''}" data-act="plan-select" data-day="${k}"><span class="pr-day ${k === today ? 'today' : ''}">${DAY_SHORT[i].toUpperCase()}<b>${fromKey(k).getDate()}</b></span><span class="r-main"><span class="r-name">${main}</span>${sub}</span></button>`;
   }).join('');
   return `<section class="screen">
@@ -668,29 +679,36 @@ function viewPlan() {
   </section>`;
 }
 
+let pickMode = 'main';   // v1.09: 'main' picks the night's dinner, 'add' adds another dish
 function pickList(q, k) {
   const t = (q || '').trim().toLowerCase();
   const cur = S.plan[k] && S.plan[k].mealId;
-  const match = S.meals.filter((m) => !t || m.name.toLowerCase().includes(t) || catNames(m.cats).some((n) => n.toLowerCase().includes(t))).sort(byName);
+  const adding = pickMode === 'add';
+  const have = new Set(adding ? dishIds(S.plan[k]) : []);
+  const match = S.meals.filter((m) => !have.has(m.id) && (!t || m.name.toLowerCase().includes(t) || catNames(m.cats).some((n) => n.toLowerCase().includes(t)))).sort(byName);
   const ago = (m) => { const t = lastHadShort(m); return t ? ` <span class="muted small">· ${esc(t)}</span>` : ''; };
   const btn = (m) => `<button type="button" data-act="plan-set" data-id="${m.id}">${m.fav ? '<span style="color:var(--gold)">★</span> ' : ''}${esc(m.name)}${m.id === cur ? ' <span class="muted small">(current)</span>' : ago(m)}</button>`;
   const typed = (q || '').trim();
   const exact = typed && S.meals.some((m) => m.name.trim().toLowerCase() === typed.toLowerCase());
-  const addNew = typed && !exact ? `<div class="menu new-meal-opts"><button type="button" data-act="plan-new-meal" data-name="${esc(typed)}"><span style="color:var(--gold)">+</span> Add "${esc(typed)}" to Dinner ideas and plan it</button><button type="button" data-act="plan-once" data-name="${esc(typed)}"><span class="muted">↳</span> Plan "${esc(typed)}" just this once <span class="muted small">(not saved)</span></button></div>` : '';
-  const hint = !typed ? '<p class="muted small">Type a dinner name above. If it isn\'t in your list yet, you can add it right here.</p>' : '';
+  const addNew = typed && !exact ? (adding
+    ? `<div class="menu new-meal-opts"><button type="button" data-act="plan-new-meal" data-name="${esc(typed)}"><span style="color:var(--gold)">+</span> Add "${esc(typed)}" to Dinner ideas and to this night</button></div>`
+    : `<div class="menu new-meal-opts"><button type="button" data-act="plan-new-meal" data-name="${esc(typed)}"><span style="color:var(--gold)">+</span> Add "${esc(typed)}" to Dinner ideas and plan it</button><button type="button" data-act="plan-once" data-name="${esc(typed)}"><span class="muted">↳</span> Plan "${esc(typed)}" just this once <span class="muted small">(not saved)</span></button></div>`) : '';
+  const hint = !typed ? (adding ? '<p class="muted small">Pick a side, salad or second main to cook as well. Type a name to add a new one.</p>' : '<p class="muted small">Type a dinner name above. If it isn\'t in your list yet, you can add it right here.</p>') : '';
   if (!S.meals.length) return hint + addNew;
   if (!match.length) return addNew;
   const favs = match.filter((m) => m.fav);
   const rest = match.filter((m) => !m.fav);
-  return hint + addNew + (!typed ? pickSuggestions(k) : '') + (favs.length ? `<div class="group-label">Family favourites</div><div class="menu">${favs.map(btn).join('')}</div>` : '')
+  return hint + addNew + (!typed && !adding ? pickSuggestions(k) : '') + (favs.length ? `<div class="group-label">Family favourites</div><div class="menu">${favs.map(btn).join('')}</div>` : '')
     + (rest.length ? `<div class="group-label">${favs.length ? 'All other meals' : 'All meals'}</div><div class="menu">${rest.map(btn).join('')}</div>` : '');
 }
 
-function openPicker() {
+function openPicker(mode) {
   const k = planDay;
-  openSheet(`<h2>Dinner for ${esc(dayLabel(k, true))}</h2>
+  pickMode = mode === 'add' ? 'add' : 'main';
+  const adding = pickMode === 'add';
+  openSheet(`<h2>${adding ? 'Another dish for ' : 'Dinner for '}${esc(dayLabel(k, true))}</h2>
     <label class="search">${ICON.search}<input id="pk-q" type="search" placeholder="Search or type a new dinner" aria-label="Search or type a new dinner" autocomplete="off"></label>
-    <div class="chips"><button type="button" class="chip" data-act="plan-quick" data-note="Takeaway night">Takeaway night</button><button type="button" class="chip" data-act="plan-quick" data-note="Leftovers">Leftovers</button><button type="button" class="chip" data-act="plan-quick" data-note="Eating out">Eating out</button></div>
+    <div class="chips" ${adding ? 'hidden' : ''}><button type="button" class="chip" data-act="plan-quick" data-note="Takeaway night">Takeaway night</button><button type="button" class="chip" data-act="plan-quick" data-note="Leftovers">Leftovers</button><button type="button" class="chip" data-act="plan-quick" data-note="Eating out">Eating out</button></div>
     <div id="pk-list">${pickList('', k)}</div>
     <button type="button" class="btn block" data-act="close-sheet">Cancel</button>`);
   const q = $('#pk-q');
@@ -711,7 +729,7 @@ function planShareText(ws) {
   days.forEach((k, i) => {
     const e = planEntry(k);
     const m = e && e.mealId ? mealById(e.mealId) : null;
-    const what = m ? m.name + (e.note ? ` (${e.note})` : '') : e ? e.note : '—';
+    const what = m ? dishes(e).map((x) => x.name).join(' + ') + (e.note ? ` (${e.note})` : '') : e ? e.note : '—';
     out.push(`${DAY_SHORT[i]} ${fromKey(k).getDate()}: ${what}`);
   });
   out.push('', 'Sent from LyndSync');
@@ -739,7 +757,7 @@ function planMealSheet(mealId, step) {
   const rows = days.map((k) => {
     const e = planEntry(k);
     const em = e && e.mealId ? mealById(e.mealId) : null;
-    const cur = em ? em.name : e ? e.note : '';
+    const cur = em ? dishes(e).map((x) => x.name).join(' + ') : e ? e.note : '';
     return `<button type="button" data-act="plan-meal-set" data-id="${m.id}" data-day="${k}">${esc(dayLabel(k))}${cur ? ` <span class="muted small">— ${esc(cur)}</span>` : ''}</button>`;
   }).join('');
   openSheet(`<h2>Plan ${esc(m.name)}</h2>
@@ -875,8 +893,7 @@ function weekIngredients(days) {
   const seen = new Set(); const out = [];
   days.forEach((k) => {
     const e = planEntry(k);
-    const m = e && e.mealId ? mealById(e.mealId) : null;
-    if (m) lines(m.ingredients).forEach((l) => { const key = l.toLowerCase(); if (!seen.has(key)) { seen.add(key); out.push(l); } });
+    dishes(e).forEach((m) => lines(m.ingredients).forEach((l) => { const key = l.toLowerCase(); if (!seen.has(key)) { seen.add(key); out.push(l); } }));
   });
   return out;
 }
@@ -1212,7 +1229,14 @@ document.addEventListener('click', async (e) => {
     if (!ok) return;
     S.meals = S.meals.filter((x) => x.id !== m.id);
     await dropPhoto(m.photo);
-    Object.keys(S.plan).forEach((k) => { if (S.plan[k].mealId === m.id) { delete S.plan[k].mealId; if (!S.plan[k].note) delete S.plan[k]; } });
+    Object.keys(S.plan).forEach((k) => {
+      const e = S.plan[k];
+      if (Array.isArray(e.extra)) { e.extra = e.extra.filter((x) => x !== m.id); if (!e.extra.length) delete e.extra; }
+      if (e.mealId !== m.id) return;
+      delete e.mealId;
+      if (e.extra) { e.mealId = e.extra.shift(); if (!e.extra.length) delete e.extra; }   // v1.09: the next dish becomes the main
+      else if (!e.note) delete S.plan[k];
+    });
     await Promise.all([save('meals'), save('plan')]);
     editDraft = null;
     toast('Meal deleted');
@@ -1227,7 +1251,25 @@ document.addEventListener('click', async (e) => {
     planWeek = step === 0 ? weekStart(new Date()) : addDays(planWeek, 7 * step);
     planDay = null; route(); return;
   }
-  if (act === 'plan-pick') { openPicker(); return; }
+  if (act === 'plan-pick') { openPicker('main'); return; }
+  if (act === 'plan-add-dish') { openPicker('add'); return; }
+  if (act === 'plan-set' && pickMode === 'add') {
+    const e = S.plan[planDay] || {};
+    await setPlan(planDay, { extra: (e.extra || []).concat(id) });
+    toast(mealById(id).name + ' added to ' + dayLabel(planDay));
+    route(); return;
+  }
+  if (act === 'plan-dish-remove') {
+    const e = S.plan[planDay]; if (!e) return;
+    await setPlan(planDay, { extra: (e.extra || []).filter((x) => x !== id) });
+    refresh(); return;
+  }
+  if (act === 'plan-dish-main') {
+    const e = S.plan[planDay]; if (!e || !e.mealId) return;
+    await setPlan(planDay, { mealId: id, extra: [e.mealId].concat((e.extra || []).filter((x) => x !== id)) });
+    toast(mealById(id).name + ' is now the main dinner');
+    refresh(); return;
+  }
   if (act === 'plan-set') {
     await setPlan(planDay, { mealId: id });
     toast(mealById(id).name + ' planned for ' + dayLabel(planDay));
@@ -1238,15 +1280,16 @@ document.addEventListener('click', async (e) => {
     const mealId = 'm' + uid();
     S.meals.push({ id: mealId, created: Date.now(), updated: Date.now(), name, fav: false, cats: [], time: null, serves: null, ingredients: '', method: '', notes: '' });
     await save('meals');
-    await setPlan(planDay, { mealId });
-    toast(name + ' added to Dinner ideas and planned');
+    if (pickMode === 'add') { const e = S.plan[planDay] || {}; await setPlan(planDay, { extra: (e.extra || []).concat(mealId) }); }
+    else await setPlan(planDay, { mealId });
+    toast(name + ' added to Dinner ideas and ' + (pickMode === 'add' ? 'to this night' : 'planned'));
     route(); return;
   }
-  if (act === 'plan-once') { await setPlan(planDay, { mealId: null, note: el.dataset.name.trim() }); toast('Planned for ' + dayLabel(planDay)); route(); return; }
-  if (act === 'plan-quick') { await setPlan(planDay, { mealId: null, note: el.dataset.note }); route(); return; }
+  if (act === 'plan-once') { await setPlan(planDay, { mealId: null, extra: [], note: el.dataset.name.trim() }); toast('Planned for ' + dayLabel(planDay)); route(); return; }
+  if (act === 'plan-quick') { await setPlan(planDay, { mealId: null, extra: [], note: el.dataset.note }); route(); return; }
   if (act === 'plan-note') { openNote(); return; }
   if (act === 'plan-note-save') { await setPlan(planDay, { note: $('#pn-text').value.trim() }); route(); return; }
-  if (act === 'plan-clear') { await setPlan(planDay, { mealId: null, note: '' }); toast('Night cleared'); route(); return; }
+  if (act === 'plan-clear') { await setPlan(planDay, { mealId: null, extra: [], note: '' }); toast('Night cleared'); route(); return; }
   if (act === 'plan-clear-week') {
     const today = dkey(new Date());
     const keys = [0, 1, 2, 3, 4, 5, 6].map((i) => dkey(addDays(planWeek, i))).filter((k) => k >= today);
@@ -1270,10 +1313,22 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'plan-meal') { planMealSheet(id, +(el.dataset.step || 0)); return; }
-  if (act === 'plan-meal-set') {
-    await setPlan(el.dataset.day, { mealId: id });
+  if (act === 'plan-meal-set' || act === 'plan-meal-replace' || act === 'plan-meal-add') {
+    const k = el.dataset.day; const e = S.plan[k];
+    const have = dishIds(e);
+    if (act === 'plan-meal-set' && have.length && !have.includes(id)) {   // v1.09: that night already has a dinner
+      const full = have.length > MAX_EXTRA;
+      openSheet(`<h2>${esc(dayLabel(k, true))}</h2><p class="muted">That night already has ${esc(dishes(e).map((x) => x.name).join(' + '))}.</p>
+        <div class="menu">${full ? '' : `<button type="button" data-act="plan-meal-add" data-id="${id}" data-day="${k}"><span style="color:var(--gold)">+</span> Add ${esc(mealById(id).name)} as another dish</button>`}
+        <button type="button" data-act="plan-meal-replace" data-id="${id}" data-day="${k}">Replace the main dinner</button>
+        <button type="button" data-act="close-sheet">Cancel</button></div>`);
+      return;
+    }
+    if (have.includes(id)) { closeSheet(); toast('Already planned for ' + dayLabel(k)); return; }
+    if (act === 'plan-meal-add') await setPlan(k, { extra: ((e && e.extra) || []).concat(id) });
+    else await setPlan(k, { mealId: id });
     closeSheet();
-    toast((el.dataset.day < dkey(new Date()) ? 'Recorded for ' : 'Planned for ') + dayLabel(el.dataset.day));
+    toast((act === 'plan-meal-add' ? 'Added to ' : k < dkey(new Date()) ? 'Recorded for ' : 'Planned for ') + dayLabel(k));
     refresh();   // v1.08: update "Last had" on the recipe page
     return;
   }

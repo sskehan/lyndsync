@@ -1,4 +1,4 @@
-/* LyndSync — Dinner history & rotation, family and "who likes it" (v1.08). Uses helpers defined in app.js.
+/* LyndSync — Dinner history & rotation, family and "who likes it" (v1.08; extra dishes counted from v1.09). Uses helpers defined in app.js.
    Dinner history comes from the meal planner: every night a dinner was planned (up to tonight) counts as "had".
    The family list is shared through Firebase in the "family" collection (kitchen login has no access).
    Likes live on each meal as  likes: { <member id>: 1 (likes) | -1 (doesn't like) }. */
@@ -35,8 +35,10 @@ function hist() {
   Object.keys(S.plan).forEach((k) => {
     const e = S.plan[k];
     if (!e || !e.mealId || !isDayKey(k)) return;
-    if (!m.has(e.mealId)) m.set(e.mealId, { past: [], future: [] });
-    (k <= today ? m.get(e.mealId).past : m.get(e.mealId).future).push(k);
+    dishIds(e).forEach((id) => {   // the main dinner and any extra dishes
+      if (!m.has(id)) m.set(id, { past: [], future: [] });
+      (k <= today ? m.get(id).past : m.get(id).future).push(k);
+    });
   });
   m.forEach((v) => { v.past.sort().reverse(); v.future.sort(); });
   histCache = m;
@@ -108,15 +110,18 @@ function homeText(p) {
   const until = 14 - (((daysBetween(p.arrive, today) % 14) + 14) % 14);
   return `Every second week · back ${dayLabel(dkey(addDays(fromKey(today), until)))}`;
 }
-// Line shown on the planner's day card
-function planHomeLine(k, meal) {
+// Line shown on the planner's day card. list = the night's dishes (main first).
+function planHomeLine(k, list) {
+  const meal = list[0] || null;
   const fam = famMembers();
   if (!fam.length) return '';
   const alt = fam.some((p) => p.home === 'alt' && p.arrive);
   const home = homeList(k);
   const out = [];
   if (alt) out.push(`<span class="small muted">Home: ${esc(nameList(home.map((p) => p.name)))}</span>`);
-  if (meal) {
+  if (meal && list.length > 1) {
+    list.forEach((d) => { const no = dislikersHome(d, k); if (no.length) out.push(`<span class="small like-warn">✕ ${esc(nameList(no.map((p) => p.name)))} ${no.length === 1 ? "doesn't" : "don't"} like ${esc(d.name)}</span>`); });
+  } else if (meal) {
     const no = dislikersHome(meal, k);
     const yes = home.filter((p) => likeOf(meal, p.id) === 1);
     if (no.length) out.push(`<span class="small like-warn">✕ ${esc(nameList(no.map((p) => p.name)))} ${no.length === 1 ? "doesn't" : "don't"} like this</span>`);
@@ -124,9 +129,9 @@ function planHomeLine(k, meal) {
   }
   return out.join('');
 }
-function planRowWarn(k, meal) {
-  if (!meal) return '';
-  const no = dislikersHome(meal, k);
+function planRowWarn(k, list) {
+  if (!list.length) return '';
+  const no = homeList(k).filter((p) => list.some((d) => likeOf(d, p.id) === -1));
   return no.length ? `<span class="r-sub like-warn">✕ ${esc(nameList(no.map((p) => p.name)))}</span>` : '';
 }
 
@@ -190,7 +195,7 @@ function suggestWhy(s) {
 }
 function weekMealIds(ws, skip) {
   const ids = new Set();
-  [0, 1, 2, 3, 4, 5, 6].forEach((i) => { const k = dkey(addDays(ws, i)); const e = S.plan[k]; if (k !== skip && e && e.mealId) ids.add(e.mealId); });
+  [0, 1, 2, 3, 4, 5, 6].forEach((i) => { const k = dkey(addDays(ws, i)); if (k !== skip) dishIds(S.plan[k]).forEach((id) => ids.add(id)); });
   return ids;
 }
 // "Suggested" group at the top of the dinner picker
